@@ -112,7 +112,9 @@ export function registerExtendedVerbTenantScopingCells(
     // Grouped aggregation is per-tenant too (not just COUNT(*)): tenant A's
     // groups (one `user`, one `admin`) sum to its own two rows, never B's.
     const aggGroupA = await expectSuccess<AggregateGroupResult>(
-      await app.request('/tenant-items/aggregate?count=*&groupBy=role', { headers: asTenant(tenantA) }),
+      await app.request('/tenant-items/aggregate?count=*&groupBy=role', {
+        headers: asTenant(tenantA),
+      }),
       200,
     );
     expect(aggGroupA.groups.reduce((sum, group) => sum + (group.values.count ?? 0), 0)).toBe(2);

@@ -16,7 +16,7 @@
  * - following `prev_cursor` walks back through the same pages (ascending
  *   within each page) and the first page reached that way carries no
  *   `prev_cursor`;
- * - a NON-UNIQUE cursor field (`role`) walks every row exactly once in both
+ * - a NON-UNIQUE cursor field (`age`) walks every row exactly once in both
  *   directions, ties broken by the primary key (the #144 tie-break);
  * - user `sort`/`order` are IGNORED during a cursor walk (ORDER BY is forced
  *   to the cursor field — keyset pagination is only correct on that order);
@@ -39,19 +39,18 @@ import type {
 import { createRecord, expectList, readJson } from '../contract';
 
 const BASE = '/cursor-items';
-const BY_ROLE = '/cursor-items-by-role';
+const BY_AGE = '/cursor-items-by-age';
 
-/** Seeds 7 rows and returns them (roles cycle admin/user/guest → ties). */
+/** Seeds 7 rows and returns them (ages cycle 20/21/22 → cursor-field ties). */
 async function seedCursorRows(app: ConformanceApp): Promise<ConformanceRecord[]> {
-  const roles = ['admin', 'user', 'guest'] as const;
   const rows: ConformanceRecord[] = [];
   for (let i = 0; i < 7; i++) {
     rows.push(
       await createRecord(app, BASE, {
         name: `Cursor Row ${i}`,
         email: `cursor-${i}@conformance.test`,
-        role: roles[i % roles.length],
-        age: 20 + i,
+        role: 'user',
+        age: 20 + (i % 3),
       }),
     );
   }
@@ -163,24 +162,19 @@ export function registerCursorPaginationCells(
   test('cursor pagination: a non-unique cursor field walks every row once both ways (primary-key tie-break)', async () => {
     const { app } = ctx();
     const rows = await seedCursorRows(app);
-    // Expected total order: role ascending, then id ascending.
-    const expected = [...rows]
-      .sort((a, b) =>
-        a.role === b.role
-          ? a.id < b.id
-            ? -1
-            : 1
-          : (a.role as string) < (b.role as string)
-            ? -1
-            : 1,
-      )
-      .map((row) => row.id);
+    // Expected total order: age ascending, then id ascending.
+    const byAgeThenId = (a: ConformanceRecord, b: ConformanceRecord): number => {
+      const ageDiff = (a.age as number) - (b.age as number);
+      if (ageDiff !== 0) return ageDiff;
+      return a.id < b.id ? -1 : 1;
+    };
+    const expected = [...rows].sort(byAgeThenId).map((row) => row.id);
 
     const forward: string[][] = [];
-    let page = await fetchCursorPage(app, BY_ROLE, 'limit=3');
+    let page = await fetchCursorPage(app, BY_AGE, 'limit=3');
     forward.push(pageIds(page));
     while (page.result_info.next_cursor) {
-      page = await fetchCursorPage(app, BY_ROLE, cursorQuery(page.result_info.next_cursor));
+      page = await fetchCursorPage(app, BY_AGE, cursorQuery(page.result_info.next_cursor));
       forward.push(pageIds(page));
     }
     expect(forward.flat()).toEqual(expected);
@@ -188,7 +182,7 @@ export function registerCursorPaginationCells(
 
     const backward: string[][] = [];
     while (page.result_info.prev_cursor) {
-      page = await fetchCursorPage(app, BY_ROLE, cursorQuery(page.result_info.prev_cursor));
+      page = await fetchCursorPage(app, BY_AGE, cursorQuery(page.result_info.prev_cursor));
       backward.unshift(pageIds(page));
     }
     expect(backward).toEqual(forward.slice(0, -1));

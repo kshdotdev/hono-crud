@@ -1306,7 +1306,9 @@ GET /feed?limit=20&cursor=<prev_cursor>  → the page before
   the primary key (`ORDER BY createdAt, id`); `sort`/`order` are ignored.
   `total_count` counts every matching row; there is no `total_pages`.
 - The walk tolerates a deleted boundary row, and an invalid cursor restarts
-  from the first page. The cursor field must be non-null.
+  from the first page. The cursor field must be non-null and support range
+  comparison (`>`/`<`); Prisma rejects range filters on enum columns, so use
+  a scalar column there.
 - `?page`/`?per_page` requests on the same endpoint stay offset-paginated.
 - Compatibility: when the cursor field is the only primary key (the default
   `id`), `next_cursor` keeps the format of earlier releases
