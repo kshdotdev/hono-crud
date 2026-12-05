@@ -560,6 +560,7 @@ export const gamesFts = defineFts5Index({
   // name: 'games_fts',                         (default: `<table>_fts`)
   // tokenize: 'unicode61 remove_diacritics 2', (default)
   // prefixIndex: [2, 3],                       (default; [] to disable)
+  // casing: 'snake_case', when the database is drizzle(client, { casing: 'snake_case' })
 });
 
 const gameMeta = defineMeta({

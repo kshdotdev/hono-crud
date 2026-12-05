@@ -12,6 +12,7 @@
  * ({@link buildFts5Match}), and that expression is bound as a parameter.
  */
 import { getTableColumns, getTableName, sql } from 'drizzle-orm';
+import { toCamelCase, toSnakeCase } from 'drizzle-orm/casing';
 import type { SearchMode } from 'hono-crud/internal';
 import type { DrizzleTable } from './helpers';
 
@@ -36,6 +37,14 @@ export interface Fts5IndexConfig {
   columns: readonly string[];
   /** FTS5 virtual table name. Defaults to `<table>_fts`. */
   name?: string;
+  /**
+   * The `casing` your Drizzle database is created with (`drizzle(client, {
+   * casing })`). Columns declared without an explicit name are then stored
+   * under the converted name (`titlePt` → `title_pt`), and the generated SQL
+   * must use it too. Omit when columns carry explicit names or no casing is
+   * configured.
+   */
+  casing?: 'snake_case' | 'camelCase';
   /**
    * Integer column linking index rows to content rows (FTS5
    * `content_rowid`). Defaults to SQLite's implicit `rowid`, which is right
@@ -67,6 +76,8 @@ export interface Fts5Index {
   readonly columnNames: readonly string[];
   /** Content-rowid model field, or `undefined` for SQLite's implicit `rowid`. */
   readonly contentRowid?: string;
+  /** Database column name of {@link contentRowid} (`'rowid'` when unset). */
+  readonly contentRowidColumn: string;
   /**
    * SQL statements that create the index, keep it in sync, and fill it from
    * existing rows: `CREATE VIRTUAL TABLE`, the insert/delete/update triggers,
@@ -95,14 +106,21 @@ function quoteString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-function columnDbName(table: DrizzleTable, field: string): string {
+function columnDbName(
+  table: DrizzleTable,
+  field: string,
+  casing: Fts5IndexConfig['casing'],
+): string {
   const columns = getTableColumns(table as unknown as Parameters<typeof getTableColumns>[0]);
-  const column = columns[field] as { name?: unknown } | undefined;
+  const column = columns[field] as { name?: unknown; keyAsName?: unknown } | undefined;
   if (!column || typeof column.name !== 'string') {
     throw new Error(
       `defineFts5Index: column '${field}' not found in table. Available columns: ${Object.keys(columns).join(', ')}`,
     );
   }
+  // Drizzle applies the database's `casing` only to columns named after their key.
+  if (column.keyAsName === true && casing === 'snake_case') return toSnakeCase(column.name);
+  if (column.keyAsName === true && casing === 'camelCase') return toCamelCase(column.name);
   return column.name;
 }
 
@@ -141,9 +159,11 @@ export function defineFts5Index(config: Fts5IndexConfig): Fts5Index {
 
   const tableName = getTableName(table as unknown as Parameters<typeof getTableName>[0]);
   const name = config.name ?? `${tableName}_fts`;
-  const columnNames = columns.map((field) => columnDbName(table, field));
+  const columnNames = columns.map((field) => columnDbName(table, field, config.casing));
   const rowidColumn =
-    config.contentRowid === undefined ? 'rowid' : columnDbName(table, config.contentRowid);
+    config.contentRowid === undefined
+      ? 'rowid'
+      : columnDbName(table, config.contentRowid, config.casing);
   const tokenize = config.tokenize ?? DEFAULT_FTS5_TOKENIZE;
 
   const fts = quoteIdent(name);
@@ -174,6 +194,7 @@ export function defineFts5Index(config: Fts5IndexConfig): Fts5Index {
     fields: [...columns],
     columnNames,
     contentRowid: config.contentRowid,
+    contentRowidColumn: rowidColumn,
     migration: () => [
       `CREATE VIRTUAL TABLE IF NOT EXISTS ${fts} USING fts5(${colList}, ${options.join(', ')})`,
       `CREATE TRIGGER IF NOT EXISTS ${trigger('ai')} AFTER INSERT ON ${content} BEGIN ${insertNew} END`,
@@ -298,7 +319,7 @@ export function buildFts5Hits(
   const contentRowid =
     index.contentRowid === undefined
       ? sql`${sql.identifier(index.tableName)}.rowid`
-      : sql`${sql.identifier(index.tableName)}.${sql.identifier(columnDbName(index.table, index.contentRowid))}`;
+      : sql`${sql.identifier(index.tableName)}.${sql.identifier(index.contentRowidColumn)}`;
 
   const rank = sql<number>`${alias}.${sql.identifier('fts_rank')}`;
   const selection: Record<string, unknown> = { [FTS5_RANK_KEY]: rank };

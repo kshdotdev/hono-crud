@@ -3,12 +3,20 @@
  * definition-time contract of `defineFts5Index` and the query compiler.
  * The same scenario runs on real D1 in tests/workers/d1-fts5.test.ts.
  */
-import { buildFts5Match, defineFts5Index, tokenizeFts5Query } from '@hono-crud/drizzle';
+import {
+  DrizzleSearchEndpoint,
+  buildFts5Match,
+  defineFts5Index,
+  tokenizeFts5Query,
+} from '@hono-crud/drizzle';
 import { createClient } from '@libsql/client';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { defineMeta, defineModel, fromHono, registerCrud } from 'hono-crud';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { gamesTable, registerFts5Cases } from './fts5-cases';
 
 const client = createClient({ url: ':memory:' });
@@ -65,6 +73,21 @@ describe('defineFts5Index', () => {
     expect(updateTrigger).toContain('AFTER UPDATE OF "title_pt", "seq" ON "posts"');
   });
 
+  it('follows the database casing for columns without explicit names', () => {
+    const catalog = sqliteTable('catalog', {
+      id: text().primaryKey(),
+      titlePt: text().notNull(),
+      descriptionEn: text('desc_en').notNull(),
+    });
+    const index = defineFts5Index({
+      table: catalog,
+      columns: ['titlePt', 'descriptionEn'],
+      casing: 'snake_case',
+    });
+    expect(index.columnNames).toEqual(['title_pt', 'desc_en']);
+    expect(index.migration()[0]).toContain('fts5("title_pt", "desc_en"');
+  });
+
   it('fails fast on an invalid definition', () => {
     expect(() => defineFts5Index({ table: gamesTable, columns: [] })).toThrow(/at least one/);
     expect(() => defineFts5Index({ table: gamesTable, columns: ['nope'] })).toThrow(/'nope'/);
@@ -94,5 +117,61 @@ describe('buildFts5Match', () => {
     );
     expect(buildFts5Match('*** :: ()', { mode: 'any' })).toBeNull();
     expect(tokenizeFts5Query('  ação   -- jogo ')).toEqual(['ação', 'jogo']);
+  });
+});
+
+describe('FTS5 with a snake_case Drizzle database', () => {
+  it('searches columns named by the database casing', async () => {
+    const snakeDb = drizzle(createClient({ url: ':memory:' }), { casing: 'snake_case' });
+    const catalog = sqliteTable('catalog_items', {
+      id: text().primaryKey(),
+      titlePt: text().notNull(),
+      titleEn: text().notNull(),
+    });
+    const catalogFts = defineFts5Index({
+      table: catalog,
+      columns: ['titlePt', 'titleEn'],
+      casing: 'snake_case',
+    });
+    await snakeDb.run(
+      sql.raw(
+        'CREATE TABLE catalog_items (id TEXT PRIMARY KEY, title_pt TEXT NOT NULL, title_en TEXT NOT NULL)',
+      ),
+    );
+    for (const statement of catalogFts.migration()) await snakeDb.run(sql.raw(statement));
+    await snakeDb.insert(catalog).values([
+      { id: 'c1', titlePt: 'Corrida Espacial', titleEn: 'Space Race' },
+      { id: 'c2', titlePt: 'Aventura no Espaço', titleEn: 'Space Adventure' },
+    ]);
+
+    class CatalogSearch extends DrizzleSearchEndpoint {
+      _meta = defineMeta({
+        model: defineModel({
+          tableName: 'catalog_items',
+          schema: z.object({ id: z.string(), titlePt: z.string(), titleEn: z.string() }),
+          primaryKeys: ['id'],
+          table: catalog,
+        }),
+      });
+      protected override fts5 = catalogFts;
+    }
+    const app = fromHono(new Hono());
+    app.use('*', async (c, next) => {
+      c.set('db' as never, snakeDb as never);
+      await next();
+    });
+    registerCrud(app, '/catalog', { search: CatalogSearch });
+
+    const res = await app.request('/catalog/search?q=espaco&highlight=true');
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = (await res.json()) as {
+      result: Array<{
+        item: { id: string; titlePt: string };
+        highlights?: Record<string, string[]>;
+      }>;
+    };
+    expect(body.result.map((hit) => hit.item.id)).toEqual(['c2']);
+    expect(body.result[0].item.titlePt).toBe('Aventura no Espaço');
+    expect(body.result[0].highlights?.titlePt).toEqual(['Aventura no <mark>Espaço</mark>']);
   });
 });
