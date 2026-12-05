@@ -25,6 +25,14 @@ export * from './factory';
 export * from './versioning-storage';
 export * from './audit-log-storage';
 export * from './timestamps';
+export {
+  DEFAULT_FTS5_PREFIX_INDEX,
+  DEFAULT_FTS5_TOKENIZE,
+  buildFts5Match,
+  defineFts5Index,
+  tokenizeFts5Query,
+} from './fts5';
+export type { Fts5Index, Fts5IndexConfig, Fts5MatchOptions, Fts5PrefixMatch } from './fts5';
 
 // Re-export drizzle-zod schema utilities
 export {

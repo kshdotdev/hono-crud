@@ -89,6 +89,7 @@ export interface DrizzleSql {
  */
 export interface QueryBuilder<Row = unknown> extends PromiseLike<Row[]> {
   where(condition: unknown): QueryBuilder<Row>;
+  innerJoin(source: unknown, on: unknown): QueryBuilder<Row>;
   limit(n: number): QueryBuilder<Row>;
   offset(n: number): QueryBuilder<Row>;
   orderBy(...columns: unknown[]): QueryBuilder<Row>;
@@ -550,33 +551,26 @@ export function buildKeysetCondition(
 }
 
 /**
- * Executes the common Drizzle list query with filtering, search, sorting, and
- * pagination — the drizzle mirror of the prisma adapter's
- * `executePrismaQuery`. Shared by the List, Search, and Export endpoints so
- * the query semantics cannot drift.
- *
- * Cursor mode (when `cursorField` is set and the request carries
- * `cursor`/`limit` options) applies a lexicographic keyset predicate over the
- * cursor column plus the primary-key tie-break ({@link buildKeysetCondition})
- * and overfetches one row as the has-more sentinel. A `next` walk orders the
- * key fields ascending; a `prev` walk orders them descending (nearest rows
- * first) and core's `buildCursorPage` reverses the page. An invalid cursor
- * starts from the beginning; a deleted boundary row is tolerated.
+ * Builds the WHERE clause shared by every list-family read: soft-delete
+ * visibility (`withDeleted`/`onlyDeleted`), the request filters (tenant scope
+ * included — it arrives as a filter), the generic `?search=` substring needle,
+ * and any pre-built extra conditions. Returns `undefined` when nothing
+ * constrains the read. Used by {@link executeDrizzleListQuery} and the FTS5
+ * search path so their row sets cannot drift.
  */
-export async function executeDrizzleListQuery<Row = Record<string, unknown>>(
-  options: DrizzleListQueryOptions,
-): Promise<DrizzleListQueryResult<Row>> {
+export function buildDrizzleListWhere(
+  options: Pick<
+    DrizzleListQueryOptions,
+    'table' | 'filters' | 'dialect' | 'searchFields' | 'softDeleteConfig' | 'extraConditions'
+  >,
+): DrizzleSql | undefined {
   const {
-    db,
     table,
     filters,
     dialect,
     searchFields = [],
     softDeleteConfig,
-    defaultPerPage = 20,
-    primaryKeys,
     extraConditions = [],
-    cursorField,
   } = options;
 
   const conditions: DrizzleSql[] = [];
@@ -617,8 +611,47 @@ export async function executeDrizzleListQuery<Row = Record<string, unknown>>(
 
   conditions.push(...extraConditions);
 
-  // Build where clause
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+/**
+ * Executes the common Drizzle list query with filtering, search, sorting, and
+ * pagination — the drizzle mirror of the prisma adapter's
+ * `executePrismaQuery`. Shared by the List, Search, and Export endpoints so
+ * the query semantics cannot drift.
+ *
+ * Cursor mode (when `cursorField` is set and the request carries
+ * `cursor`/`limit` options) applies a lexicographic keyset predicate over the
+ * cursor column plus the primary-key tie-break ({@link buildKeysetCondition})
+ * and overfetches one row as the has-more sentinel. A `next` walk orders the
+ * key fields ascending; a `prev` walk orders them descending (nearest rows
+ * first) and core's `buildCursorPage` reverses the page. An invalid cursor
+ * starts from the beginning; a deleted boundary row is tolerated.
+ */
+export async function executeDrizzleListQuery<Row = Record<string, unknown>>(
+  options: DrizzleListQueryOptions,
+): Promise<DrizzleListQueryResult<Row>> {
+  const {
+    db,
+    table,
+    filters,
+    dialect,
+    searchFields = [],
+    softDeleteConfig,
+    defaultPerPage = 20,
+    primaryKeys,
+    extraConditions = [],
+    cursorField,
+  } = options;
+
+  const whereClause = buildDrizzleListWhere({
+    table,
+    filters,
+    dialect,
+    searchFields,
+    softDeleteConfig,
+    extraConditions,
+  });
 
   // Get total count using COUNT(*). The keyset window condition is
   // intentionally NOT part of the count — total_count always reflects the

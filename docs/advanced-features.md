@@ -530,6 +530,106 @@ class UserList extends MemoryListEndpoint {
 // Query: GET /users?search=alice
 ```
 
+### SQLite / Cloudflare D1: FTS5
+
+Without an index, Drizzle search on SQLite matches substrings and scores only
+the rows of the current page. Give the search endpoint an FTS5 index and it
+matches through SQLite's full-text engine instead (D1 ships FTS5): rows are
+ranked by `bm25()` in SQL before pagination, the last term is a prefix
+(`super mar` finds "Super Mario"), case and accents are ignored (`acao` finds
+"Ação"), and highlights come from FTS5 `snippet()`.
+
+Describe the index once with `defineFts5Index()`. The same definition
+produces the migration and drives the endpoint:
+
+```typescript
+import { DrizzleSearchEndpoint, defineFts5Index } from '@hono-crud/drizzle';
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+const games = sqliteTable('games', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  genre: text('genre').notNull(),
+  deletedAt: integer('deleted_at'),
+});
+
+export const gamesFts = defineFts5Index({
+  table: games,
+  columns: ['title', 'description'], // model fields, in FTS5 column order
+  // name: 'games_fts',                         (default: `<table>_fts`)
+  // tokenize: 'unicode61 remove_diacritics 2', (default)
+  // prefixIndex: [2, 3],                       (default; [] to disable)
+});
+
+const gameMeta = defineMeta({
+  model: defineModel({
+    tableName: 'games',
+    schema: z.object({
+      id: z.string(),
+      title: z.string(),
+      description: z.string(),
+      genre: z.string(),
+      deletedAt: z.number().nullable().optional(),
+    }),
+    primaryKeys: ['id'],
+    table: games,
+    softDelete: { field: 'deletedAt' },
+  }),
+});
+
+class GameSearch extends DrizzleSearchEndpoint {
+  _meta = gameMeta;
+  protected override fts5 = gamesFts;
+  protected override fieldWeights = { title: 3, description: 1 }; // bm25 column weights
+  protected override filterFields = ['genre'];
+  // protected override fts5PrefixMatch = 'all'; ('last' default, 'all', 'none')
+}
+
+registerCrud(app, '/games', { search: GameSearch });
+// GET /games/search?q=super%20mar&genre=platformer&highlight=true
+```
+
+**Migration.** `gamesFts.migration()` returns the statements that create the
+external-content FTS5 table, the insert/update/delete triggers that keep it
+in sync with `games`, and a `'rebuild'` that indexes rows that already exist.
+Each entry is one complete statement, so they work as a D1 migration file
+(`wrangler d1 migrations create`, then paste them separated by `;`), a
+drizzle-kit custom migration (`drizzle-kit generate --custom`, separated by
+`--> statement-breakpoint`), or one `db.run(sql.raw(statement))` each.
+`gamesFts.dropMigration()` undoes it and `gamesFts.rebuild()` re-indexes
+after writes that bypass the triggers.
+
+How it behaves:
+
+- **Ranking:** `bm25()` with one weight per indexed column, taken from
+  `fieldWeights` / `searchableFields`, best first, primary key as the
+  tie-break. An explicit `?sort=` (or `defaultSort`) orders first and the rank
+  breaks ties, so leave `defaultSort` unset for relevance order. `score` is
+  `s / (1 + s)` with `s = -bm25`, so `minScore` filters in SQL and
+  `total_count` stays exact.
+- **Query safety:** user input is split on whitespace and every term is
+  passed as a quoted FTS5 string, so FTS5 syntax typed by users (`AND`, `OR`,
+  `NEAR`, `*`, `:`, `{col}`, quotes, parentheses) is plain text, and the
+  expression is bound as a parameter. Malformed input never becomes a 500.
+  Input with no letters or digits returns an empty result.
+- **Modes:** `any` → `OR`, `all` → `AND` (each term in any column), `phrase`
+  → one phrase. `?fields=title` becomes an FTS5 column filter.
+- **Highlights** (`?highlight=true`): one snippet per matching column, with
+  the text HTML-escaped and matches wrapped in `highlightTag` (`<mark>`).
+  `matchedFields` lists the columns whose snippet matched.
+- **Same rows as List:** soft-delete, filters and tenant scope apply as
+  usual (soft-deleted rows stay in the index and are filtered out).
+- Searchable fields default to the indexed columns; configuring a searchable
+  field that is not indexed, or using `fts5` with a non-`sqlite` dialect, is
+  a 500 `CONFIGURATION_ERROR`.
+- The index uses SQLite's implicit `rowid` of the content table. A `VACUUM`
+  can renumber rowids of a table without an `INTEGER PRIMARY KEY`; run
+  `gamesFts.rebuild()` afterwards, or point `contentRowid` at an
+  `INTEGER PRIMARY KEY` column.
+- D1 cannot `wrangler d1 export` a database that has virtual tables: run
+  `dropMigration()`, export, then `migration()` again.
+
 ---
 
 ## Aggregation
