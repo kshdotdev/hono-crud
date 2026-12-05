@@ -17,9 +17,10 @@ import {
   ConfigurationException,
   assertNever,
   batchLoadRelations,
-  decodeCursor,
   loadRelationsForItem,
+  resolveCursorWindow,
 } from 'hono-crud/internal';
+import type { CursorDirection, DecodedCursor } from 'hono-crud/internal';
 import { getPrismaClient } from './connection';
 import { inlineSingular, levenshteinDistance } from './pluralize-util';
 
@@ -522,9 +523,9 @@ export interface PrismaQueryOptions<Row = Record<string, unknown>> {
   additionalWhere?: Record<string, unknown>;
   /**
    * Keyset (cursor) pagination field. When set, a request carrying
-   * `cursor`/`limit` options runs Prisma's native cursor window
-   * (`cursor: { [field]: decoded }` + `skip: 1` + `take: n+1`) instead of
-   * offset pagination. Only the List endpoint passes this.
+   * `cursor`/`limit` options runs the keyset window
+   * ({@link buildPrismaKeysetWhere} + `take: n+1`) instead of offset
+   * pagination. Only the List endpoint passes this.
    */
   cursorField?: string;
 }
@@ -544,11 +545,35 @@ export interface PrismaQueryResult<Row = Record<string, unknown>> {
   /** Items per page */
   perPage: number;
   /**
-   * Present when the native cursor window ran instead of offset pagination.
-   * The offset fields above are then not meaningful — build the envelope
-   * with core's `buildCursorPage`.
+   * Present when the keyset window ran instead of offset pagination. The
+   * offset fields above are then not meaningful — build the envelope with
+   * core's `buildCursorPage` (records are in walk order: descending for a
+   * `prev` walk).
    */
-  cursor?: { limit: number; applied: boolean };
+  cursor?: { limit: number; applied: boolean; direction: CursorDirection };
+}
+
+/**
+ * Builds the lexicographic keyset WHERE for a decoded cursor:
+ * `OR [{ k1: { gt: v1 } }, { k1: v1, k2: { gt: v2 } }, …]` for a `next` walk
+ * and the same with `lt` for a `prev` walk, over the first
+ * `cursor.values.length` key fields. A legacy single-value cursor carries its
+ * value as a string, so it is coerced to the column's native type.
+ */
+export function buildPrismaKeysetWhere(
+  keyFields: readonly string[],
+  cursor: DecodedCursor,
+): Record<string, unknown> {
+  const op = cursor.direction === 'next' ? 'gt' : 'lt';
+  const values = cursor.legacy ? cursor.values.map(coerceValue) : cursor.values;
+  const branches: Record<string, unknown>[] = [];
+  for (let i = 0; i < values.length; i++) {
+    const branch: Record<string, unknown> = {};
+    for (let j = 0; j < i; j++) branch[keyFields[j]] = values[j];
+    branch[keyFields[i]] = { [op]: values[i] };
+    branches.push(branch);
+  }
+  return branches.length === 1 ? branches[0] : { OR: branches };
 }
 
 /**
@@ -557,17 +582,14 @@ export interface PrismaQueryResult<Row = Record<string, unknown>> {
  * (Search assembles its own search-specific WHERE and stays separate).
  *
  * Cursor mode (when `cursorField` is set and the request carries
- * `cursor`/`limit` options) uses Prisma's NATIVE cursor: `cursor: { [field]:
- * decoded }` + `skip: 1` + `take: limit + 1` (the surplus row is the
- * has-more sentinel). The ordering is already forced to the cursor field
- * ascending by core's `parseListFilters`. An invalid cursor starts from the
+ * `cursor`/`limit` options) runs a keyset window over the cursor field plus
+ * the primary-key tie-break ({@link buildPrismaKeysetWhere}) with
+ * `take: limit + 1` (the surplus row is the has-more sentinel), ordered
+ * ascending for a `next` walk and descending for a `prev` walk. It uses a
+ * WHERE predicate rather than Prisma's native `cursor` option, so — like the
+ * drizzle/memory adapters — a deleted boundary row is tolerated and the
+ * cursor field need not be unique. An invalid cursor starts from the
  * beginning.
- *
- * Native-cursor divergence from the drizzle/memory keyset predicates
- * (`WHERE cursorField > decoded`): Prisma requires the boundary row to still
- * EXIST — a cursor pointing at a since-deleted row yields an empty page
- * (documented Prisma behavior). This is a native-API limitation, documented
- * rather than papered over.
  *
  * @param options - Query configuration options
  * @returns Query result with records and pagination info
@@ -619,25 +641,28 @@ export async function executePrismaQuery<Row = Record<string, unknown>>(
   // Get total count
   const totalCount = await model.count({ where });
 
-  // Build orderBy (cursor mode arrives here already forced to cursorField asc)
-  const orderBy = buildPrismaOrderBy(filters, primaryKeys);
-
-  // Native cursor (keyset) window
-  const cursorMode =
+  // Keyset (cursor) window: strictly past the boundary in walk direction.
+  if (
     cursorField !== undefined &&
-    (filters.options.cursor !== undefined || filters.options.limit !== undefined);
-
-  if (cursorMode) {
-    const limit = filters.options.limit || filters.options.per_page || defaultPerPage;
-    const decoded = filters.options.cursor ? decodeCursor(filters.options.cursor) : null;
+    (filters.options.cursor !== undefined || filters.options.limit !== undefined)
+  ) {
+    const window = resolveCursorWindow({
+      cursor: filters.options.cursor,
+      limit: filters.options.limit,
+      perPage: filters.options.per_page,
+      defaultPerPage,
+      cursorField,
+      primaryKeys,
+    });
+    const direction = window.direction === 'prev' ? 'desc' : 'asc';
 
     const records = await model.findMany({
-      where,
-      orderBy,
-      take: limit + 1,
-      // `skip: 1` skips the boundary row itself; `coerceValue` restores the
-      // field's native type (cursors round-trip through strings).
-      ...(decoded !== null ? { cursor: { [cursorField]: coerceValue(decoded) }, skip: 1 } : {}),
+      where:
+        window.cursor === null
+          ? where
+          : { AND: [where, buildPrismaKeysetWhere(window.keyFields, window.cursor)] },
+      orderBy: window.keyFields.map((field) => ({ [field]: direction })),
+      take: window.limit + 1,
     });
 
     return {
@@ -645,10 +670,17 @@ export async function executePrismaQuery<Row = Record<string, unknown>>(
       where,
       totalCount,
       page: 0,
-      perPage: limit,
-      cursor: { limit, applied: decoded !== null },
+      perPage: window.limit,
+      cursor: {
+        limit: window.limit,
+        applied: window.cursor !== null,
+        direction: window.direction,
+      },
     };
   }
+
+  // Build orderBy (`order_by` plus the primary-key tie-break)
+  const orderBy = buildPrismaOrderBy(filters, primaryKeys);
 
   // Apply pagination
   const page = filters.options.page || 1;

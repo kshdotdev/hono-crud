@@ -63,8 +63,10 @@ export abstract class ListEndpoint<
   /**
    * Enable cursor-based pagination.
    * When enabled, clients can use `?cursor=xxx&limit=N` alongside standard page/per_page.
-   * The cursor is an opaque base64-encoded string encoding the boundary item's
-   * cursor field; walks are next-only (Stripe-style, no prev_cursor).
+   * The cursor is an opaque token encoding the boundary item's cursor field
+   * (plus the primary-key tie-break when the cursor field is not the sole
+   * primary key) and the walk direction. Responses carry `next_cursor` and
+   * `prev_cursor`; either one is passed back as `?cursor=`.
    *
    * During a cursor walk, results are always ordered by {@link cursorField}
    * ascending — user `sort`/`order` parameters are ignored.
@@ -189,7 +191,7 @@ export abstract class ListEndpoint<
     if (this.isCursorPaginationActive()) {
       shape.cursor = z.string().optional().meta({
         description:
-          'Opaque cursor for fetching the next page. During a cursor walk, results are ordered by the cursor field ascending and sort/order are ignored.',
+          'Opaque cursor from a previous response (`result_info.next_cursor` or `result_info.prev_cursor`). During a cursor walk, results are ordered by the cursor field ascending (primary key as tie-break) and sort/order are ignored.',
       });
       shape.limit = z.string().optional().meta({
         description: 'Number of items to return (cursor pagination)',
@@ -203,9 +205,8 @@ export abstract class ListEndpoint<
    * Generates OpenAPI schema from meta configuration.
    */
   getSchema(): OpenAPIRouteSchema {
-    // `next_cursor` is only documented when cursor pagination is genuinely
-    // available (enabled AND implemented by the adapter); cursor walks are
-    // next-only, so no prev_cursor exists anywhere.
+    // `next_cursor`/`prev_cursor` are only documented when cursor pagination
+    // is genuinely available (enabled AND implemented by the adapter).
     const resultInfoShape: Record<string, z.ZodTypeAny> = {
       page: z.number(),
       per_page: z.number(),
@@ -216,6 +217,7 @@ export abstract class ListEndpoint<
     };
     if (this.isCursorPaginationActive()) {
       resultInfoShape.next_cursor = z.string().optional();
+      resultInfoShape.prev_cursor = z.string().optional();
     }
 
     return mergeRouteSchema(

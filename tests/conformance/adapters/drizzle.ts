@@ -315,6 +315,13 @@ class CursorItemList extends DrizzleListEndpoint {
   protected override cursorField = 'id';
   protected override sortFields = ['email'];
 }
+/** Non-unique cursor field: the primary key must break the `role` ties. */
+class CursorByRoleItemList extends DrizzleListEndpoint {
+  _meta = baseMeta;
+  db = DB;
+  protected override cursorPaginationEnabled = true;
+  protected override cursorField = 'role';
+}
 
 class TenantCreate extends DrizzleCreateEndpoint {
   _meta = tenantMeta;
@@ -806,6 +813,7 @@ async function setup(): Promise<AdapterContext> {
     versionRollback: FinalizeVersionRollback,
   });
   registerCrud(app, '/cursor-items', { create: ItemCreate, list: CursorItemList });
+  registerCrud(app, '/cursor-items-by-role', { create: ItemCreate, list: CursorByRoleItemList });
   registerCrud(app, '/hook-items', { create: HookItemCreate });
   registerCrud(app, '/enc-items', {
     create: EncCreate,

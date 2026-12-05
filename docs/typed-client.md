@@ -111,6 +111,17 @@ async function demo() {
   const summary = await finance.json(); // { success: true; result: { totalCents; months } }
   summary.result.totalCents;
 }
+
+// Cursor walks (on a list endpoint with cursor pagination enabled): send
+// `result_info.next_cursor` or `result_info.prev_cursor` back as `cursor`.
+async function walkBack(cursor: string) {
+  const res = await client.api.projects.$get({ query: { cursor, limit: '20' } });
+  if (res.status === 200) {
+    const page = await res.json();
+    return page.result_info.prev_cursor; // string | undefined
+  }
+  return undefined;
+}
 ```
 
 ## What the client sees
@@ -120,7 +131,7 @@ async function demo() {
 | `app.get(path, RouteClass)` | `schema.request`: `params` → `param`, `query`, `headers` → `header`, `cookies` → `cookie`, JSON body → `json`, multipart / URL-encoded body → `form` | every JSON response in `schema.responses`, keyed by status; `Date` fields become strings (`JSONParsed`) |
 | class without a schema | path params only | unknown body, any status |
 | `registerCrud` — `create` | `json: meta.fields` (or a partial of the row) | `201 { success: true, result: Row }`, `400` error |
-| `list` | optional `query` (`page`, `per_page`, `sort`, `order`, `search`, `include`, `fields`, `cursor`, filters) | `200 { success: true, result: Row[], result_info }`, `400` |
+| `list` | optional `query` (`page`, `per_page`, `sort`, `order`, `search`, `include`, `fields`, `cursor`, `limit`, filters) | `200 { success: true, result: Row[], result_info }`, `400` |
 | `read` | `param.id`, optional `include`/`fields` | `200 { result: Row }`, `404` |
 | `update` | `param.id`, `json: Partial<create body>` | `200`, `400`, `404` |
 | `delete` | `param.id` | `200 { result: { deleted: true } }`, `404`, `409` |

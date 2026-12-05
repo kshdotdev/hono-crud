@@ -229,6 +229,8 @@ export interface ResultInfo {
   has_next_page: boolean;
   has_prev_page: boolean;
   next_cursor?: string;
+  /** Cursor for the previous page (cursor pagination); pass back as `cursor`. */
+  prev_cursor?: string;
 }
 
 /** Default success body of list endpoints. */
@@ -290,7 +292,10 @@ export interface CrudListQuery {
   search?: string;
   include?: string;
   fields?: string;
+  /** Opaque cursor: a previous response's `next_cursor` or `prev_cursor`. */
   cursor?: string;
+  /** Page size of a cursor walk. */
+  limit?: string;
   [filter: string]: string | undefined;
 }
 

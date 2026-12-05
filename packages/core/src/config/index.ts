@@ -183,16 +183,20 @@ interface PaginationConfig {
   maxPerPage?: number;
   /**
    * Opt into keyset (cursor) pagination for this list endpoint. When enabled
-   * and the adapter supports it, `?cursor`/`?limit` drive a forward-only
-   * keyset walk ordered by `field` (default `'id'`), and responses carry a
-   * `next_cursor`. Plain `?page`/`?per_page` requests stay offset-paginated.
+   * and the adapter supports it, `?cursor`/`?limit` drive a keyset walk
+   * ordered by `field` (default `'id'`, primary key as tie-break), and
+   * responses carry `next_cursor`/`prev_cursor` to walk either direction.
+   * Plain `?page`/`?per_page` requests stay offset-paginated.
    *
    * If the adapter does not support cursor pagination, enabling this throws a
    * `ConfigurationException` at request time (never a silent fallback).
    */
   cursor?: {
     enabled?: boolean;
-    /** Keyset column — must be unique + monotonic (e.g. a ULID id). Default `'id'`. */
+    /**
+     * Keyset column (non-null, sortable). Default `'id'`. A non-unique column
+     * such as `createdAt` is fine: the primary key breaks ties.
+     */
     field?: string;
   };
 }

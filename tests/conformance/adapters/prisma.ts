@@ -256,6 +256,13 @@ async function setup(): Promise<AdapterContext> {
     protected override cursorField = 'id';
     protected override sortFields = ['email'];
   }
+  /** Non-unique cursor field: the primary key must break the `role` ties. */
+  class CursorByRoleItemList extends PrismaListEndpoint {
+    _meta = baseMeta;
+    prisma = crudClient;
+    protected override cursorPaginationEnabled = true;
+    protected override cursorField = 'role';
+  }
 
   class TenantCreate extends PrismaCreateEndpoint {
     _meta = tenantMeta;
@@ -493,6 +500,7 @@ async function setup(): Promise<AdapterContext> {
     update: FinalizeUpdate,
   });
   registerCrud(app, '/cursor-items', { create: ItemCreate, list: CursorItemList });
+  registerCrud(app, '/cursor-items-by-role', { create: ItemCreate, list: CursorByRoleItemList });
   registerCrud(app, '/hook-items', { create: HookItemCreate });
   registerCrud(app, '/enc-items', {
     create: EncCreate,

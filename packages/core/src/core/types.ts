@@ -195,10 +195,16 @@ export interface PaginatedResult<T> {
     /** Whether there is a previous page available */
     has_prev_page: boolean;
     /**
-     * Cursor for fetching the next page (cursor-based pagination).
-     * Cursor walks are next-only (Stripe-style); there is no prev_cursor.
+     * Cursor for fetching the next page (cursor-based pagination). Present
+     * only while rows exist after this page.
      */
     next_cursor?: string;
+    /**
+     * Cursor for fetching the previous page (cursor-based pagination). Pass
+     * it back as `?cursor=` to walk backwards; present only while rows exist
+     * before this page.
+     */
+    prev_cursor?: string;
   };
 }
 

@@ -134,8 +134,25 @@ export {
 // Cursor codecs shared by every list/pagination implementation, plus the
 // cursor-mode and offset-mode result_info builders that keep the three
 // adapters' pagination envelopes byte-identical.
-export { encodeCursor, decodeCursor, buildCursorPage, buildOffsetPageInfo } from './core/cursor';
-export type { CursorPage, CursorPageInput, OffsetPageInfoInput } from './core/cursor';
+export {
+  encodeCursor,
+  decodeCursor,
+  buildCursorPage,
+  buildOffsetPageInfo,
+  cursorKeyFields,
+  encodeKeysetCursor,
+  decodeKeysetCursor,
+  isPastCursor,
+  resolveCursorWindow,
+} from './core/cursor';
+export type {
+  CursorDirection,
+  CursorPage,
+  CursorPageInput,
+  CursorWindow,
+  DecodedCursor,
+  OffsetPageInfoInput,
+} from './core/cursor';
 
 // Upsert-family soft-delete restore ("match-and-restore" contract).
 export { applyUpsertRestore } from './core/soft-delete';

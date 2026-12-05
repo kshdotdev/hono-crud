@@ -1,18 +1,23 @@
 /**
- * Cell 11 — Keyset cursor pagination: next_cursor-only walk + exact
- * cursor-mode result_info shape + forced cursor-field ordering.
+ * Cell 11 — Keyset cursor pagination: bidirectional walk + exact cursor-mode
+ * result_info shape + forced cursor-field ordering + primary-key tie-break.
  *
  * Cursor pagination used to be implemented only by the memory adapter while
  * core advertised it for every adapter (audit findings 45/75) — Drizzle and
  * Prisma silently fell back to offset pagination. This cell pins the real
  * keyset behavior on all three adapters:
  *
- * - the walk visits every record exactly once, ordered by the cursor field
- *   (`id`) ascending;
+ * - the forward walk visits every record exactly once, ordered by the cursor
+ *   field (`id`) ascending;
  * - the cursor-mode envelope is exactly `{ page: 0, per_page, total_count,
- *   has_next_page, has_prev_page, next_cursor? }` — no `total_pages`, and no
- *   `prev_cursor` anywhere (walks are next-only, Stripe-style);
- * - the last page carries no `next_cursor`;
+ *   has_next_page, has_prev_page, next_cursor?, prev_cursor? }` — no
+ *   `total_pages`; `next_cursor` only while rows follow the page,
+ *   `prev_cursor` only while rows precede it;
+ * - following `prev_cursor` walks back through the same pages (ascending
+ *   within each page) and the first page reached that way carries no
+ *   `prev_cursor`;
+ * - a NON-UNIQUE cursor field (`role`) walks every row exactly once in both
+ *   directions, ties broken by the primary key (the #144 tie-break);
  * - user `sort`/`order` are IGNORED during a cursor walk (ORDER BY is forced
  *   to the cursor field — keyset pagination is only correct on that order);
  * - plain page/per_page requests on a cursor-enabled endpoint still use
@@ -30,32 +35,37 @@ import type {
   ConformanceRecord,
   CtxGetter,
   CursorListEnvelope,
-  CursorResultInfo,
 } from '../contract';
 import { createRecord, expectList, readJson } from '../contract';
 
 const BASE = '/cursor-items';
+const BY_ROLE = '/cursor-items-by-role';
 
-/** Seeds 7 rows and returns their ids in ascending (cursor-field) order. */
-async function seedCursorRows(app: ConformanceApp): Promise<string[]> {
-  const ids: string[] = [];
+/** Seeds 7 rows and returns them (roles cycle admin/user/guest → ties). */
+async function seedCursorRows(app: ConformanceApp): Promise<ConformanceRecord[]> {
+  const roles = ['admin', 'user', 'guest'] as const;
+  const rows: ConformanceRecord[] = [];
   for (let i = 0; i < 7; i++) {
-    const created = await createRecord(app, BASE, {
-      name: `Cursor Row ${i}`,
-      email: `cursor-${i}@conformance.test`,
-      role: 'user',
-      age: 20 + i,
-    });
-    ids.push(created.id);
+    rows.push(
+      await createRecord(app, BASE, {
+        name: `Cursor Row ${i}`,
+        email: `cursor-${i}@conformance.test`,
+        role: roles[i % roles.length],
+        age: 20 + i,
+      }),
+    );
   }
-  return ids.sort();
+  return rows;
 }
+
+const idsAscending = (rows: ConformanceRecord[]): string[] => rows.map((row) => row.id).sort();
 
 async function fetchCursorPage(
   app: ConformanceApp,
+  path: string,
   query: string,
 ): Promise<CursorListEnvelope<ConformanceRecord>> {
-  const response = await app.request(`${BASE}?${query}`);
+  const response = await app.request(`${path}?${query}`);
   expect(response.status).toBe(200);
   const body = await readJson<CursorListEnvelope<ConformanceRecord>>(response);
   expect(body.success).toBe(true);
@@ -63,16 +73,22 @@ async function fetchCursorPage(
   return body;
 }
 
-/** Cursors are base64 and may contain `+`/`=` — always URL-encode them. */
-function cursorQuery(info: CursorResultInfo, extra = ''): string {
-  expect(info.next_cursor).toBeDefined();
-  return `cursor=${encodeURIComponent(info.next_cursor as string)}&limit=3${extra}`;
+/** Cursors may contain base64 `+`/`/`/`=` — always URL-encode them. */
+function cursorQuery(cursor: string | undefined, extra = ''): string {
+  expect(cursor).toBeDefined();
+  return `cursor=${encodeURIComponent(cursor as string)}&limit=3${extra}`;
 }
 
-export function registerCursorPaginationCells(_descriptor: AdapterDescriptor, ctx: CtxGetter): void {
-  test('cursor pagination: next-only walk visits every record in cursor-field order with exact result_info', async () => {
+const pageIds = (page: CursorListEnvelope<ConformanceRecord>): string[] =>
+  page.result.map((record) => record.id);
+
+export function registerCursorPaginationCells(
+  _descriptor: AdapterDescriptor,
+  ctx: CtxGetter,
+): void {
+  test('cursor pagination: forward walk visits every record in cursor-field order with exact result_info', async () => {
     const { app } = ctx();
-    const idsSorted = await seedCursorRows(app);
+    const idsSorted = idsAscending(await seedCursorRows(app));
 
     const infoFor = (hasNext: boolean, hasPrev: boolean) => ({
       page: 0,
@@ -82,42 +98,127 @@ export function registerCursorPaginationCells(_descriptor: AdapterDescriptor, ct
       has_prev_page: hasPrev,
     });
 
-    const page1 = await fetchCursorPage(app, 'limit=3');
-    expect(page1.result.map((record) => record.id)).toEqual(idsSorted.slice(0, 3));
+    const page1 = await fetchCursorPage(app, BASE, 'limit=3');
+    expect(pageIds(page1)).toEqual(idsSorted.slice(0, 3));
     expect(page1.result_info).toEqual({ ...infoFor(true, false), next_cursor: expect.any(String) });
     expect('prev_cursor' in page1.result_info).toBe(false);
     expect('total_pages' in page1.result_info).toBe(false);
 
-    const page2 = await fetchCursorPage(app, cursorQuery(page1.result_info));
-    expect(page2.result.map((record) => record.id)).toEqual(idsSorted.slice(3, 6));
-    expect(page2.result_info).toEqual({ ...infoFor(true, true), next_cursor: expect.any(String) });
-    expect('prev_cursor' in page2.result_info).toBe(false);
+    const page2 = await fetchCursorPage(app, BASE, cursorQuery(page1.result_info.next_cursor));
+    expect(pageIds(page2)).toEqual(idsSorted.slice(3, 6));
+    expect(page2.result_info).toEqual({
+      ...infoFor(true, true),
+      next_cursor: expect.any(String),
+      prev_cursor: expect.any(String),
+    });
 
-    const page3 = await fetchCursorPage(app, cursorQuery(page2.result_info));
-    expect(page3.result.map((record) => record.id)).toEqual(idsSorted.slice(6));
-    expect(page3.result_info).toEqual(infoFor(false, true));
+    const page3 = await fetchCursorPage(app, BASE, cursorQuery(page2.result_info.next_cursor));
+    expect(pageIds(page3)).toEqual(idsSorted.slice(6));
+    expect(page3.result_info).toEqual({ ...infoFor(false, true), prev_cursor: expect.any(String) });
     expect('next_cursor' in page3.result_info).toBe(false);
-    expect('prev_cursor' in page3.result_info).toBe(false);
 
     // The walk covers every record exactly once, in cursor-field order.
-    const walked = [...page1.result, ...page2.result, ...page3.result].map(
-      (record) => record.id,
-    );
-    expect(walked).toEqual(idsSorted);
+    expect([...pageIds(page1), ...pageIds(page2), ...pageIds(page3)]).toEqual(idsSorted);
+  });
+
+  test('cursor pagination: prev_cursor walks back through the same pages', async () => {
+    const { app } = ctx();
+    const idsSorted = idsAscending(await seedCursorRows(app));
+
+    const page1 = await fetchCursorPage(app, BASE, 'limit=3');
+    const page2 = await fetchCursorPage(app, BASE, cursorQuery(page1.result_info.next_cursor));
+    const page3 = await fetchCursorPage(app, BASE, cursorQuery(page2.result_info.next_cursor));
+
+    // Back from the last page: the middle page, ascending, both cursors set.
+    const back2 = await fetchCursorPage(app, BASE, cursorQuery(page3.result_info.prev_cursor));
+    expect(pageIds(back2)).toEqual(idsSorted.slice(3, 6));
+    expect(back2.result_info).toEqual({
+      page: 0,
+      per_page: 3,
+      total_count: 7,
+      has_next_page: true,
+      has_prev_page: true,
+      next_cursor: expect.any(String),
+      prev_cursor: expect.any(String),
+    });
+
+    // Back again: the first page, with nothing before it.
+    const back1 = await fetchCursorPage(app, BASE, cursorQuery(back2.result_info.prev_cursor));
+    expect(pageIds(back1)).toEqual(idsSorted.slice(0, 3));
+    expect(back1.result_info).toEqual({
+      page: 0,
+      per_page: 3,
+      total_count: 7,
+      has_next_page: true,
+      has_prev_page: false,
+      next_cursor: expect.any(String),
+    });
+    expect('prev_cursor' in back1.result_info).toBe(false);
+
+    // And forward again from a page reached backwards.
+    const forward2 = await fetchCursorPage(app, BASE, cursorQuery(back1.result_info.next_cursor));
+    expect(pageIds(forward2)).toEqual(idsSorted.slice(3, 6));
+  });
+
+  test('cursor pagination: a non-unique cursor field walks every row once both ways (primary-key tie-break)', async () => {
+    const { app } = ctx();
+    const rows = await seedCursorRows(app);
+    // Expected total order: role ascending, then id ascending.
+    const expected = [...rows]
+      .sort((a, b) =>
+        a.role === b.role
+          ? a.id < b.id
+            ? -1
+            : 1
+          : (a.role as string) < (b.role as string)
+            ? -1
+            : 1,
+      )
+      .map((row) => row.id);
+
+    const forward: string[][] = [];
+    let page = await fetchCursorPage(app, BY_ROLE, 'limit=3');
+    forward.push(pageIds(page));
+    while (page.result_info.next_cursor) {
+      page = await fetchCursorPage(app, BY_ROLE, cursorQuery(page.result_info.next_cursor));
+      forward.push(pageIds(page));
+    }
+    expect(forward.flat()).toEqual(expected);
+    expect(forward).toHaveLength(3);
+
+    const backward: string[][] = [];
+    while (page.result_info.prev_cursor) {
+      page = await fetchCursorPage(app, BY_ROLE, cursorQuery(page.result_info.prev_cursor));
+      backward.unshift(pageIds(page));
+    }
+    expect(backward).toEqual(forward.slice(0, -1));
   });
 
   test('cursor pagination: user sort/order are ignored during a cursor walk (ORDER BY forced to cursor field)', async () => {
     const { app } = ctx();
-    const idsSorted = await seedCursorRows(app);
+    const idsSorted = idsAscending(await seedCursorRows(app));
 
     // `sort=email&order=desc` would reverse the seed order; with a cursor
     // walk in play the results MUST come back ordered by the cursor field
-    // (`id`) ascending — on the first page and on cursor-following pages.
-    const page1 = await fetchCursorPage(app, 'limit=3&sort=email&order=desc');
-    expect(page1.result.map((record) => record.id)).toEqual(idsSorted.slice(0, 3));
+    // (`id`) ascending — on the first page and on cursor-following pages,
+    // in both directions.
+    const page1 = await fetchCursorPage(app, BASE, 'limit=3&sort=email&order=desc');
+    expect(pageIds(page1)).toEqual(idsSorted.slice(0, 3));
 
-    const page2 = await fetchCursorPage(app, cursorQuery(page1.result_info, '&sort=email&order=desc'));
-    expect(page2.result.map((record) => record.id)).toEqual(idsSorted.slice(3, 6));
+    const extra = '&sort=email&order=desc';
+    const page2 = await fetchCursorPage(
+      app,
+      BASE,
+      cursorQuery(page1.result_info.next_cursor, extra),
+    );
+    expect(pageIds(page2)).toEqual(idsSorted.slice(3, 6));
+
+    const back1 = await fetchCursorPage(
+      app,
+      BASE,
+      cursorQuery(page2.result_info.prev_cursor, extra),
+    );
+    expect(pageIds(back1)).toEqual(idsSorted.slice(0, 3));
   });
 
   test('cursor pagination: plain page/per_page requests on a cursor-enabled endpoint stay offset-paginated', async () => {
