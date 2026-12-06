@@ -323,53 +323,76 @@ registerCrud(api, '/users', {
 
 ---
 
-## better-auth Integration
+## Sessions from an external auth library
 
-[better-auth](https://www.better-auth.com) handles login, signup, OAuth, 2FA, and session management. hono-crud handles CRUD with authorization guards.
+`createSessionAuthMiddleware` authenticates requests with a session your auth
+library resolves (better-auth, Lucia, Auth.js, your own table). It calls
+`setAuthContext(c, user, 'session')`, so `userId`, `user`, `roles`,
+`permissions` and `authType` are set and every guard, audit `userId`, owner
+scope and policy works. It has no dependency on any auth library.
 
-<!-- docs-typecheck:skip better-auth is an external SDK not installed in this repo -->
+- `getSession(c)` returns the session or `null`. It runs per request, so it
+  can build a request-scoped auth instance from `c.env` (a D1 binding on
+  Workers). Errors it throws propagate as a 500; a broken session store never
+  turns into an anonymous request.
+- `toUser(session, c)` maps the session to `{ id, email?, roles?, permissions? }`.
+- `requireAuth` (default `true`) answers 401 without a session. Set it to
+  `false` to let anonymous requests through with `authType: 'none'` and decide
+  per route with `requireAuthenticated()` / `requireRoles()`.
+- `excludePaths` skips the lookup. A request that an earlier middleware
+  already authenticated is passed through without a second lookup, so an
+  optional instance on `*` and a required one on a sub-tree compose.
+
+### better-auth
+
+[better-auth](https://www.better-auth.com) handles sign-up, sign-in, OAuth,
+2FA and sessions; hono-crud handles CRUD and authorization. better-auth's user
+has no `roles` array: the admin plugin stores `role` as a comma-separated
+string, so map it in `toUser` (guards read `user.roles`).
+
 ```typescript
-import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import { auth } from './auth'; // your better-auth instance
+import { createSessionAuthMiddleware, requireAuthenticated, requireRoles } from 'hono-crud/auth';
 
-const app = new Hono<{
-  Variables: {
-    user: typeof auth.$Infer.Session.user | null;
-    session: typeof auth.$Infer.Session.session | null;
-  };
-}>();
+// Shape of better-auth's `auth.api.getSession()` result (the admin plugin adds `role`).
+type BetterAuthSession = {
+  session: { id: string; userId: string; expiresAt: Date };
+  user: { id: string; email: string; role?: string | null };
+};
 
-// CORS for auth routes
-app.use('/api/auth/*', cors({
-  origin: 'http://localhost:3000',
-  credentials: true,
-}));
+// Your better-auth factory. On Workers, build it per request from the D1
+// binding: `betterAuth({ database: drizzleAdapter(drizzle(env.DB), { provider: 'sqlite' }), ... })`.
+declare function createAuth(env: unknown): {
+  handler(request: Request): Promise<Response>;
+  api: { getSession(input: { headers: Headers }): Promise<BetterAuthSession | null> };
+};
 
-// Mount better-auth handler
-app.on(['POST', 'GET'], '/api/auth/*', (c) => auth.handler(c.req.raw));
+// better-auth's own routes (sign-in, sign-up, callbacks, ...)
+app.on(['POST', 'GET'], '/api/auth/*', (c) => createAuth(c.env).handler(c.req.raw));
 
-// Session middleware: inject user into context
-app.use('*', async (c, next) => {
-  const session = await auth.api.getSession({ headers: c.req.raw.headers });
-  c.set('user', session?.user ?? null);
-  c.set('session', session?.session ?? null);
-  await next();
-});
+// Every other API route: resolve the session, continue anonymously without one.
+app.use(
+  '/api/*',
+  createSessionAuthMiddleware<AuthEnv, BetterAuthSession>({
+    getSession: (c) => createAuth(c.env).api.getSession({ headers: c.req.raw.headers }),
+    toUser: ({ user }) => ({
+      id: user.id,
+      email: user.email,
+      roles: (user.role ?? 'user')
+        .split(',')
+        .map((role) => role.trim())
+        .filter(Boolean),
+    }),
+    requireAuth: false,
+    excludePaths: ['/api/auth/*'],
+  }),
+);
 
-// Protect CRUD routes
-registerCrud(app, '/api/users', {
-  list: UserList,
-  read: UserRead,
-  update: UserUpdate,
-  delete: UserDelete,
-}, {
-  middlewares: [requireAuthenticated()],
-  endpointMiddlewares: {
-    delete: [requireRoles('admin')],
-  },
-});
+app.get('/api/library', requireAuthenticated(), (c) => c.json({ userId: c.var.userId }));
+app.delete('/api/users/:id', requireRoles('admin'), (c) => c.json({ deleted: c.req.param('id') }));
 ```
+
+With `registerCrud`, pass the guards as `middlewares` / `endpointMiddlewares`
+(see [Guards with registerCrud](#guards-with-registercrud)).
 
 ### Architecture
 

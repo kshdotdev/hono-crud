@@ -259,25 +259,30 @@ app.route(
 
 ## Sessions from an external auth library
 
-Map the session your auth library resolves (Better Auth, Lucia, …) onto the
-auth context once, and every guard, audit `userId` and policy works:
+Map the session your auth library resolves (better-auth, Lucia, …) onto the
+auth context with `createSessionAuthMiddleware`, and every guard, audit
+`userId` and policy works. `getSession` runs per request, so it can reach
+`c.env` bindings:
 
 ```ts
-import { requireRoles, setAuthContext } from 'hono-crud/auth';
-import { UnauthorizedException } from 'hono-crud';
+import { createSessionAuthMiddleware, requireRoles } from 'hono-crud/auth';
 
-// Your auth library's session lookup (Better Auth: `auth.api.getSession({ headers })`).
-declare function resolveSession(headers: Headers): Promise<{ userId: string; role: string } | null>;
+// Your auth library's session lookup (better-auth: `createAuth(env).api.getSession({ headers })`).
+declare function resolveSession(env: Bindings, headers: Headers): Promise<{ userId: string; role: string } | null>;
 
-app.use('/api/*', async (c, next) => {
-  const session = await resolveSession(c.req.raw.headers); // your auth library
-  if (!session) throw new UnauthorizedException('Not authenticated');
-  setAuthContext(c, { id: session.userId, roles: [session.role] }, 'session');
-  await next();
-});
+app.use(
+  '/api/*',
+  createSessionAuthMiddleware<Env, { userId: string; role: string }>({
+    getSession: (c) => resolveSession(c.env, c.req.raw.headers),
+    toUser: (session) => ({ id: session.userId, roles: session.role.split(',') }),
+  }),
+);
 
 registerCrud(app, '/api/admin/tasks', { list: Tasks.List }, { middlewares: [requireRoles('admin')] });
 ```
+
+See [Authentication](./authentication.md#sessions-from-an-external-auth-library)
+for the options and a full better-auth setup.
 
 ## Testing
 
