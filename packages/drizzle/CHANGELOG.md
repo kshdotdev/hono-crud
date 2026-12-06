@@ -1,5 +1,28 @@
 # @hono-crud/drizzle
 
+## 0.1.25
+
+### Patch Changes
+
+- 9912f26: Cursor pagination now walks both ways. Cursor-mode list responses carry `result_info.prev_cursor` next to `next_cursor`; either one goes back as `?cursor=`, and both pages come back in ascending order. `prev_cursor` is present only while rows precede the page, so the first page looks exactly as before.
+
+  - The keyset key is the cursor field plus the primary key (the same tie-break sorted reads use since #144), so a non-unique cursor field such as `createdAt` walks every row exactly once in both directions. Before, rows sharing a cursor value at a page boundary were skipped.
+  - Compatible with existing callers: when the cursor field is the only primary key (the default `id`), `next_cursor` keeps its old format (`encodeCursor(id)`), and cursors minted by earlier releases are still accepted. Other cursors are URL-safe `c2.` tokens that also carry Date values (timestamp cursor fields on D1).
+  - Prisma now uses the same WHERE keyset window as Drizzle and memory instead of its native `cursor` option, so a cursor whose boundary row was deleted continues the walk instead of returning an empty page.
+  - The typed RPC client sees `prev_cursor` on `ResultInfo` and `limit` on `CrudListQuery`; the OpenAPI list schema documents `prev_cursor`.
+  - `hono-crud/internal` exports the shared keyset helpers (`resolveCursorWindow`, `encodeKeysetCursor`, `decodeKeysetCursor`, `isPastCursor`, `cursorKeyFields`) for adapter authors.
+
+- 578bbeb: FTS5 full-text search for SQLite and Cloudflare D1 in `DrizzleSearchEndpoint`.
+
+  - `defineFts5Index({ table, columns })` describes an external-content FTS5 index once. `index.migration()` returns the statements for the virtual table, the insert/update/delete sync triggers and an initial `'rebuild'` (ready for a D1/wrangler or drizzle-kit migration); `dropMigration()` and `rebuild()` cover teardown and re-indexing. Defaults: `unicode61 remove_diacritics 2` tokenizer (case- and accent-insensitive) and `prefix='2 3'` indexes. A `casing` option matches `drizzle(client, { casing: 'snake_case' })` for columns declared without explicit names.
+  - `protected fts5 = index` on a Drizzle search endpoint switches it to an FTS5 `MATCH` ranked by `bm25()` in SQL (weighted by `fieldWeights`), before pagination, so pages are globally ordered and `total_count`/`minScore` are exact. The last term is a prefix by default (`fts5PrefixMatch: 'last' | 'all' | 'none'`), `any`/`all`/`phrase` map to `OR`/`AND`/phrase, and `?fields=` becomes an FTS5 column filter.
+  - User input is compiled to quoted FTS5 terms and bound as a parameter: FTS5 operators typed by users are plain text and never cause a syntax error.
+  - `?highlight=true` returns FTS5 `snippet()`s with the text HTML-escaped and matches wrapped in `highlightTag`.
+  - Soft-delete, filters and tenant scope apply exactly as on List (the shared WHERE builder is now `buildDrizzleListWhere`). A non-`sqlite` dialect or a searchable field that is not indexed is a 500 `CONFIGURATION_ERROR`.
+  - `hono-crud/internal` now exports the `SearchFieldConfig` and `SearchMode` types for adapters.
+
+- baf37a9: Read-side hooks and adapter methods are typed as the stored row (`InferModelRow`) instead of the public schema: every `after` hook (class, builder, functional and config APIs), clone's `before`, `computedFields[].compute`, `policies.read`/`write`/`fields`, and the adapter methods that read or return records (`read`, `list`, `search`, `findExisting`, `create`'s return, and the rest). A Drizzle `Delete.after(prior)` can read `prior.r2Key` without a cast. Request bodies, `before` hooks on create/update/upsert/import, and `transform` keep the schema type. Migration: overrides annotated with the schema type fail to compile where a Drizzle row differs from the schema (a `text` column behind a `z.enum`, a JSON text column behind `z.array`); annotate them with `InferModelRow<typeof Model>` or drop the annotation.
+
 ## 0.1.24
 
 ### Patch Changes
