@@ -1,5 +1,11 @@
 # @hono-crud/cache
 
+## 0.1.16
+
+### Patch Changes
+
+- 3571ca8: Node.js 20 is no longer supported (it reached end-of-life in April 2026): `engines.node` moves from `>=20.19.0` to `>=22.12.0`, and CI tests Node 22 and 24. Edge runtimes (Cloudflare Workers, Deno, Bun) are unaffected. The published type declarations now import shared types from the package's public entry points instead of hashed chunks.
+
 ## 0.1.15
 
 ### Patch Changes

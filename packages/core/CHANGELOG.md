@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.32
+
+### Patch Changes
+
+- 3571ca8: `requireOwnership` and `requireOwnershipOrRole` accept an extractor that returns `undefined`. Since hono 4.12, `c.req.param(key)` on a context without a typed path is `string | undefined`, so the documented `requireOwnership((ctx) => ctx.req.param('id'))` stopped compiling. `undefined` never matches the user, so access is denied (403), or falls through to the role check in `requireOwnershipOrRole`.
+  
+  The `@hono/zod-openapi` dependency moves to `^1.6.4` (from `^1.2.0`); the hono and zod peer ranges are unchanged.
+- 3571ca8: Node.js 20 is no longer supported (it reached end-of-life in April 2026): `engines.node` moves from `>=20.19.0` to `>=22.12.0`, and CI tests Node 22 and 24. Edge runtimes (Cloudflare Workers, Deno, Bun) are unaffected. The published type declarations now import shared types from the package's public entry points instead of hashed chunks.
+
 ## 0.13.31
 
 ### Patch Changes
