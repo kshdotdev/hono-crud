@@ -1,4 +1,4 @@
-import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import type { Context, Env, Hono, MiddlewareHandler } from 'hono';
 import type { BlankSchema, Schema } from 'hono/types';
 import { openApiValidationHook, toOpenApiPath } from '../openapi/utils';

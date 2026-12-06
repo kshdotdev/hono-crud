@@ -4,8 +4,6 @@
  * `CacheSetOptions.ttlMs` is milliseconds at the storage boundary; the
  * user-facing `CacheConfig.ttlSeconds` below stays in seconds for ergonomics.
  */
-export type { CacheEntry, CacheSetOptions, CacheStats, CacheStorage } from 'hono-crud/internal';
-
 /**
  * The cache config + key/invalidation types are owned by core so the config-API
  * cache path (`endpoints.{list,read}.cache`) and the `withCache` mixin share ONE
@@ -14,8 +12,12 @@ export type { CacheEntry, CacheSetOptions, CacheStats, CacheStorage } from 'hono
  */
 export type {
   CacheConfig,
+  CacheEntry,
   CacheInvalidationConfig,
   CacheKeyOptions,
+  CacheSetOptions,
+  CacheStats,
+  CacheStorage,
   InvalidationPatternOptions,
   InvalidationStrategy,
 } from 'hono-crud/internal';

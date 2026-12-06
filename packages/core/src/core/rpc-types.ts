@@ -76,15 +76,11 @@ export type ToHonoPath<P extends string> = P extends `${infer Start}/{${infer Pa
 type RequestOf<S> = S extends { request: infer R } ? (R extends object ? R : never) : never;
 
 /** The zod schema declared for a request part (`params`, `query`, …), else `never`. */
-type PartSchema<S, K extends string> = RequestOf<S> extends { [P in K]: infer Z }
-  ? ZodOf<Z>
-  : never;
+type PartSchema<S, K extends string> =
+  RequestOf<S> extends { [P in K]: infer Z } ? ZodOf<Z> : never;
 
-type BodyContent<S> = RequestOf<S> extends { body: { content: infer C } }
-  ? C extends object
-    ? C
-    : never
-  : never;
+type BodyContent<S> =
+  RequestOf<S> extends { body: { content: infer C } } ? (C extends object ? C : never) : never;
 
 /** The zod schema of the JSON request body, else `never`. */
 type JsonBodySchema<S> = [BodyContent<S>] extends [never]
@@ -274,11 +270,12 @@ type CrudRowInput<C> = [ModelSchemaOf<CrudMetaOf<C>>] extends [never]
  * row — engine-managed fields (primary keys, timestamps) are resolved at
  * runtime, so the body cannot be narrowed further at the type level.
  */
-export type CrudCreateInput<C> = CrudMetaOf<C> extends { fields: infer F }
-  ? F extends ZodType
-    ? z.input<F>
-    : Partial<CrudRowInput<C>>
-  : Partial<CrudRowInput<C>>;
+export type CrudCreateInput<C> =
+  CrudMetaOf<C> extends { fields: infer F }
+    ? F extends ZodType
+      ? z.input<F>
+      : Partial<CrudRowInput<C>>
+    : Partial<CrudRowInput<C>>;
 
 /** The update request body of a CRUD endpoint class (`fields.partial()`). */
 export type CrudUpdateInput<C> = Partial<CrudCreateInput<C>>;

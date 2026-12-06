@@ -6,7 +6,7 @@ import type { IdempotencyStorage } from 'hono-crud/internal';
  * importing `IdempotencyStorage` / `IdempotencyEntry` from this package.
  * `destroy?()` and `cleanup?()` are part of that shared optional contract.
  */
-export type { IdempotencyStorage, IdempotencyEntry } from 'hono-crud/internal';
+export type { IdempotencyEntry, IdempotencyStorage } from 'hono-crud/internal';
 
 /**
  * Configuration for idempotency middleware.

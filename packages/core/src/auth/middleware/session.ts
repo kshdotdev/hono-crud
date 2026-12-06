@@ -2,7 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { CONTEXT_KEYS } from '../../core/context-keys';
 import { UnauthorizedException } from '../../core/exceptions';
 import { getContextVar, setContextVar } from '../../utils/context';
-import { type PathPattern, matchAny } from '../../utils/path-match';
+import { matchAny, type PathPattern } from '../../utils/path-match';
 import { setAuthContext } from '../context';
 import type { AuthEnv, AuthUser } from '../types';
 

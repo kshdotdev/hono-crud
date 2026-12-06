@@ -44,6 +44,7 @@ import type {
   AfterUpdateHook,
   AggregateResult,
   FieldsOf,
+  FilterConfig,
   HookContext,
   HookMode,
   InferModelRow,
@@ -53,7 +54,6 @@ import type {
   SearchResultItem,
   SortDirection,
 } from '../core/types';
-import type { FilterConfig } from '../core/types';
 import type { BatchUpsertResult } from '../endpoints/batch-upsert';
 import type {
   AggregateExtras,

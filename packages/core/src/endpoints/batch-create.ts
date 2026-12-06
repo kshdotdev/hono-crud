@@ -4,7 +4,7 @@ import { getManagedInputExclusions, rethrowAsConstraintError } from '../core/man
 import type { HookMode, InferModelRow, MetaInput, OpenAPIRouteSchema } from '../core/types';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
-import { type ModelObject, getSchemaFields } from './types';
+import { getSchemaFields, type ModelObject } from './types';
 
 /**
  * Base endpoint for batch creating resources.

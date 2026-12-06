@@ -29,11 +29,11 @@ import { CONTEXT_KEYS } from '../core/context-keys';
 import { ApiException, ForbiddenException, InputValidationException } from '../core/exceptions';
 import {
   type AdapterKind,
-  type NormalizedTimestampsConfig,
   applyManagedInsertFields,
   applyManagedUpdateFields,
   assertIdStrategySupported,
   getTimestampsConfig,
+  type NormalizedTimestampsConfig,
 } from '../core/managed-fields';
 import { extractNestedData } from '../core/nested-writes';
 import { OpenAPIRoute } from '../core/route';
@@ -63,10 +63,10 @@ import type { CrudEventType } from '../events/types';
 import { extractTenantId, getMultiTenantConfig } from '../multi-tenant/config';
 import { applyProfile } from '../serialization/serialize';
 import { getContextVar, setContextVar } from '../utils/context';
-import { type VersionManager, createVersionManager } from '../versioning';
+import { createVersionManager, type VersionManager } from '../versioning';
 import { getVersioningConfig } from '../versioning/config';
-import { type ResponseProjection, projectRecord } from './projection';
-import { type FieldSelection, applyFieldSelection } from './types';
+import { projectRecord, type ResponseProjection } from './projection';
+import { applyFieldSelection, type FieldSelection } from './types';
 
 /**
  * Per-request memoization key for `Model.resolveSchema(ctx)` results.

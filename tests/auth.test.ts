@@ -664,6 +664,20 @@ describe('Guards', () => {
       });
       expect(res.status).toBe(403);
     });
+
+    it('should deny when the extractor resolves no owner (undefined)', async () => {
+      const { app, token } = await createAppWithUser();
+      app.use(
+        '/users/*',
+        requireOwnership((c) => c.req.param('missing')),
+      );
+      app.get('/users/:id/profile', (c) => c.json({ ok: true }));
+
+      const res = await app.request('/users/user-123/profile', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(res.status).toBe(403);
+    });
   });
 
   describe('requireOwnershipOrRole', () => {

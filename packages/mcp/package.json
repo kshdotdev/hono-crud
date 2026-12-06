@@ -45,26 +45,26 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   },
   "publishConfig": {
     "access": "public"
   },
   "dependencies": {
-    "@hono/mcp": "^0.3.0"
+    "@hono/mcp": "^0.4.0"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "hono": ">=4.11.7 <5",
     "hono-crud": "workspace:^",
     "zod": ">=4.0.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
-    "hono": "^4.11.7",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.13.23",
     "hono-crud": "workspace:*",
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.3",
-    "zod": "^4.3.5"
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "zod": "^4.6.7"
   }
 }

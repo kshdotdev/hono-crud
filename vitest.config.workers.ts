@@ -10,29 +10,30 @@ import { fileURLToPath } from 'node:url';
  * - Memory storage works within Worker isolates
  *
  * Prerequisites:
- *   pnpm add -D @cloudflare/vitest-pool-workers @cloudflare/workers-types
+ *   pnpm add -D @cloudflare/vitest-plugin @cloudflare/workers-types
  *
  * Run with:
  *   vitest --config vitest.config.workers.ts
  */
-import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
+import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { defineConfig } from 'vitest/config';
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export default defineWorkersConfig({
+export default defineConfig({
+  plugins: [
+    cloudflareTest({
+      wrangler: {
+        configPath: './wrangler.toml',
+      },
+      miniflare: {
+        kvNamespaces: ['CACHE_KV', 'RATE_LIMIT_KV'],
+        d1Databases: ['DB'],
+      },
+    }),
+  ],
   test: {
     include: ['tests/workers/**/*.test.ts'],
-    poolOptions: {
-      workers: {
-        wrangler: {
-          configPath: './wrangler.toml',
-        },
-        miniflare: {
-          kvNamespaces: ['CACHE_KV', 'RATE_LIMIT_KV'],
-          d1Databases: ['DB'],
-        },
-      },
-    },
   },
   resolve: {
     // Resolve the workspace packages to their sources, mirroring the root
