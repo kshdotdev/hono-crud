@@ -1238,8 +1238,8 @@ order, which is not guaranteed to stay the same from one page to the next. Set
 `defaultSort` on paged lists.
 
 **Response includes pagination metadata** (nested under `result_info`; with
-cursor pagination it carries a `next_cursor` instead of page counts — cursor
-walks are next-only, there is no `prev_cursor`):
+cursor pagination it carries `next_cursor`/`prev_cursor` instead of page
+counts, see [Cursor pagination](#cursor-pagination)):
 ```json
 {
   "success": true,
@@ -1254,6 +1254,68 @@ walks are next-only, there is no `prev_cursor`):
   }
 }
 ```
+
+### Cursor pagination
+
+Offset pages get slower and can shift when rows are inserted mid-walk. Keyset
+(cursor) pagination avoids both: enable it on a list endpoint and pass
+`?limit=` (first page) or `?cursor=` (any later page). Memory, Drizzle and
+Prisma list endpoints support it.
+
+```typescript
+class UserFeed extends MemoryListEndpoint {
+  _meta = userMeta;
+  protected override cursorPaginationEnabled = true;
+  // Defaults to 'id'. A non-unique field is fine: the primary key breaks ties.
+  protected override cursorField = 'createdAt';
+}
+
+registerCrud(app, '/feed', { list: UserFeed });
+```
+
+With the config API the same switch is
+`list: { pagination: { cursor: { enabled: true, field: 'createdAt' } } }`.
+
+```
+GET /feed?limit=20                       → first page
+GET /feed?limit=20&cursor=<next_cursor>  → the page after
+GET /feed?limit=20&cursor=<prev_cursor>  → the page before
+```
+
+```json
+{
+  "success": true,
+  "result": [...],
+  "result_info": {
+    "page": 0,
+    "per_page": 20,
+    "total_count": 135,
+    "has_next_page": true,
+    "has_prev_page": true,
+    "next_cursor": "c2.eyJkIjoibiIs...",
+    "prev_cursor": "c2.eyJkIjoicCIs..."
+  }
+}
+```
+
+- Cursors are opaque, URL-safe tokens: send them back as they are (URL-encode
+  them, since older cursors are plain base64 and may contain `+`, `/`, `=`).
+  `next_cursor` is present only while rows follow the page and `prev_cursor`
+  only while rows precede it; both pages come back in ascending order.
+- During a cursor walk the order is always the cursor field ascending, then
+  the primary key (`ORDER BY createdAt, id`); `sort`/`order` are ignored.
+  `total_count` counts every matching row; there is no `total_pages`.
+- The walk tolerates a deleted boundary row, and an invalid cursor restarts
+  from the first page. The cursor field must be non-null and support range
+  comparison (`>`/`<`); Prisma rejects range filters on enum columns, so use
+  a scalar column there.
+- `?page`/`?per_page` requests on the same endpoint stay offset-paginated.
+- Compatibility: when the cursor field is the only primary key (the default
+  `id`), `next_cursor` keeps the format of earlier releases
+  (`encodeCursor(id)`), and cursors minted by earlier releases still work.
+
+From the [typed client](./typed-client.md), both cursors are on `result_info`
+and either one goes back as `query.cursor`.
 
 ---
 

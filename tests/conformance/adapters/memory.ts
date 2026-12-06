@@ -273,6 +273,12 @@ class CursorItemList extends MemoryListEndpoint {
   protected override cursorField = 'id';
   protected override sortFields = ['email'];
 }
+/** Non-unique cursor field: the primary key must break the `age` ties. */
+class CursorByAgeItemList extends MemoryListEndpoint {
+  _meta = baseMeta;
+  protected override cursorPaginationEnabled = true;
+  protected override cursorField = 'age';
+}
 
 class RegistryAuthorCreate extends MemoryCreateEndpoint {
   _meta = registryAuthorMeta;
@@ -583,6 +589,7 @@ async function setup(): Promise<AdapterContext> {
     versionRollback: FinalizeVersionRollback,
   });
   registerCrud(app, '/cursor-items', { create: ItemCreate, list: CursorItemList });
+  registerCrud(app, '/cursor-items-by-age', { create: ItemCreate, list: CursorByAgeItemList });
   registerCrud(app, '/hook-items', { create: HookItemCreate });
   registerCrud(app, '/enc-items', {
     create: EncCreate,

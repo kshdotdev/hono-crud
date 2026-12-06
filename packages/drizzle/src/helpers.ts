@@ -30,10 +30,11 @@ import {
   ConfigurationException,
   assertNever,
   batchLoadRelations,
-  decodeCursor,
   loadRelationsForItem,
   resolveRelationValueAsync,
 } from 'hono-crud/internal';
+import type { CursorDirection, DecodedCursor } from 'hono-crud/internal';
+import { resolveCursorWindow } from 'hono-crud/internal';
 import { getDrizzleDb } from './connection';
 
 // ============================================================================
@@ -495,9 +496,10 @@ export interface DrizzleListQueryOptions {
   extraConditions?: DrizzleSql[];
   /**
    * Keyset (cursor) pagination field. When set, a request carrying
-   * `cursor`/`limit` options runs the keyset window (`WHERE cursorField >
-   * decoded` + `LIMIT n+1`) instead of offset pagination. Only the List
-   * endpoint passes this.
+   * `cursor`/`limit` options runs the keyset window (lexicographic
+   * `(cursorField, pk…) > boundary` — or `<` for a prev cursor — plus
+   * `LIMIT n+1`) instead of offset pagination. Only the List endpoint passes
+   * this.
    */
   cursorField?: string;
 }
@@ -517,9 +519,34 @@ export interface DrizzleListQueryResult<Row = Record<string, unknown>> {
   /**
    * Present when the keyset (cursor) window ran instead of offset
    * pagination. The offset fields above are then not meaningful — build the
-   * envelope with core's `buildCursorPage`.
+   * envelope with core's `buildCursorPage` (records are in walk order:
+   * descending for a `prev` walk).
    */
-  cursor?: { limit: number; applied: boolean };
+  cursor?: { limit: number; applied: boolean; direction: CursorDirection };
+}
+
+/**
+ * Builds the lexicographic keyset predicate for a decoded cursor:
+ * `(k1 > v1) OR (k1 = v1 AND k2 > v2) OR …` for a `next` walk and the same
+ * with `<` for a `prev` walk, over the first `cursor.values.length` key
+ * fields (a legacy single-value cursor compares the cursor field alone).
+ */
+export function buildKeysetCondition(
+  table: DrizzleTable,
+  keyFields: readonly string[],
+  cursor: DecodedCursor,
+): DrizzleSql {
+  const compare = cursor.direction === 'next' ? gt : lt;
+  const branches: DrizzleSql[] = [];
+  for (let i = 0; i < cursor.values.length; i++) {
+    const parts: DrizzleSql[] = [];
+    for (let j = 0; j < i; j++) {
+      parts.push(eq(getColumn(table, keyFields[j]), cursor.values[j]));
+    }
+    parts.push(compare(getColumn(table, keyFields[i]), cursor.values[i]));
+    branches.push(parts.length === 1 ? parts[0] : and(...parts)!);
+  }
+  return branches.length === 1 ? branches[0] : or(...branches)!;
 }
 
 /**
@@ -529,12 +556,12 @@ export interface DrizzleListQueryResult<Row = Record<string, unknown>> {
  * the query semantics cannot drift.
  *
  * Cursor mode (when `cursorField` is set and the request carries
- * `cursor`/`limit` options) applies a strictly-greater keyset predicate on
- * the cursor column and overfetches one row as the has-more sentinel. The
- * ordering is already forced to the cursor field ascending by core's
- * `parseListFilters`, so the regular `order_by` block emits the correct
- * ORDER BY. An invalid cursor starts from the beginning. Unlike Prisma's
- * native cursor, the keyset predicate tolerates a deleted boundary row.
+ * `cursor`/`limit` options) applies a lexicographic keyset predicate over the
+ * cursor column plus the primary-key tie-break ({@link buildKeysetCondition})
+ * and overfetches one row as the has-more sentinel. A `next` walk orders the
+ * key fields ascending; a `prev` walk orders them descending (nearest rows
+ * first) and core's `buildCursorPage` reverses the page. An invalid cursor
+ * starts from the beginning; a deleted boundary row is tolerated.
  */
 export async function executeDrizzleListQuery<Row = Record<string, unknown>>(
   options: DrizzleListQueryOptions,
@@ -603,45 +630,55 @@ export async function executeDrizzleListQuery<Row = Record<string, unknown>>(
 
   const totalCount = readCount(countResult);
 
-  // Keyset (cursor) window: strictly after the boundary value.
-  const cursorMode =
+  // Keyset (cursor) window: strictly past the boundary in walk direction.
+  if (
     cursorField !== undefined &&
-    (filters.options.cursor !== undefined || filters.options.limit !== undefined);
-
-  let fetchWhere = whereClause;
-  let cursorApplied = false;
-  if (cursorMode && filters.options.cursor) {
-    const decoded = decodeCursor(filters.options.cursor);
-    if (decoded !== null) {
-      fetchWhere = and(whereClause, gt(getColumn(table, cursorField), decoded));
-      cursorApplied = true;
-    }
+    (filters.options.cursor !== undefined || filters.options.limit !== undefined)
+  ) {
+    const window = resolveCursorWindow({
+      cursor: filters.options.cursor,
+      limit: filters.options.limit,
+      perPage: filters.options.per_page,
+      defaultPerPage,
+      cursorField,
+      primaryKeys,
+    });
+    const fetchWhere =
+      window.cursor === null
+        ? whereClause
+        : and(whereClause, buildKeysetCondition(table, window.keyFields, window.cursor));
+    const orderFn = window.direction === 'prev' ? desc : asc;
+    const records = await cast<Row>(db)
+      .select()
+      .from(table)
+      .where(fetchWhere)
+      .orderBy(...window.keyFields.map((field) => orderFn(getColumn(table, field))))
+      .limit(window.limit + 1);
+    return {
+      records,
+      totalCount,
+      page: 0,
+      perPage: window.limit,
+      cursor: {
+        limit: window.limit,
+        applied: window.cursor !== null,
+        direction: window.direction,
+      },
+    };
   }
 
   // Build main query
-  let query = cast<Row>(db).select().from(table).where(fetchWhere);
+  let query = cast<Row>(db).select().from(table).where(whereClause);
 
-  // Apply sorting (cursor mode arrives here already forced to cursorField asc).
-  // The engine orders rows that tie on `order_by` arbitrarily, and may do so
-  // differently per statement, so the primary key breaks ties (same
-  // direction) — otherwise an offset walk can repeat a row and skip another.
+  // Apply sorting. The engine orders rows that tie on `order_by` arbitrarily,
+  // and may do so differently per statement, so the primary key breaks ties
+  // (same direction) — otherwise an offset walk can repeat a row and skip
+  // another.
   const orderBy = filters.options.order_by;
   if (orderBy) {
     const orderFn = filters.options.order_by_direction === 'desc' ? desc : asc;
     const orderFields = [orderBy, ...primaryKeys.filter((key) => key !== orderBy)];
     query = query.orderBy(...orderFields.map((field) => orderFn(getColumn(table, field))));
-  }
-
-  if (cursorMode) {
-    const limit = filters.options.limit || filters.options.per_page || defaultPerPage;
-    const records = await query.limit(limit + 1);
-    return {
-      records,
-      totalCount,
-      page: 0,
-      perPage: limit,
-      cursor: { limit, applied: cursorApplied },
-    };
   }
 
   // Apply offset pagination

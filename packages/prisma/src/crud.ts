@@ -273,7 +273,7 @@ export abstract class PrismaListEndpoint<
 > extends ListEndpoint<E, M> {
   declare prisma?: PrismaClient;
 
-  /** Cursor pagination is implemented via Prisma's native `cursor` window. */
+  /** Keyset cursor pagination is implemented (both directions, PK tie-break). */
   protected override supportsCursorPagination = true;
 
   protected async getModel(): Promise<PrismaModelOperations<InferModelRow<M['model']>>> {
@@ -307,6 +307,8 @@ export abstract class PrismaListEndpoint<
         limit: queryResult.cursor.limit,
         totalCount: queryResult.totalCount,
         cursorField: this.cursorField || 'id',
+        primaryKeys: this._meta.model.primaryKeys,
+        direction: queryResult.cursor.direction,
         cursorApplied: queryResult.cursor.applied,
       });
       const itemsWithRelations = await batchLoadPrismaRelations(

@@ -385,7 +385,9 @@ export function parseListFilters(
   // pagination enabled), ORDER BY is forced to the cursor field ascending —
   // user `sort`/`order` are ignored. Keyset pagination is only correct when
   // rows are ordered by the cursor key, so adapters must never see a
-  // conflicting order_by alongside cursor options.
+  // conflicting order_by alongside cursor options. A `prev` cursor walks the
+  // same order backwards; adapters flip the direction from the decoded token
+  // (see `resolveCursorWindow`), so the contract here stays ascending.
   if (cursorPaginationEnabled && (options.cursor !== undefined || options.limit !== undefined)) {
     options.order_by = cursorField ?? 'id';
     options.order_by_direction = 'asc';
