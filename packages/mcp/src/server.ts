@@ -14,38 +14,43 @@ function normalizePath(path: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
+interface ResourceRegistration {
+  path: string;
+  endpoints: ResourceEndpoints;
+  options: ResourceOptions;
+}
+
 /**
  * Exposes `hono-crud` resources as MCP tools over HTTP streaming transport.
  * Tool calls are re-dispatched into the mounted Hono app, so they share the
  * exact REST pipeline (auth, validation, hooks, serialization, pagination).
+ *
+ * The endpoint is stateless: every request gets its own `McpServer` and
+ * transport, so a response can never reach another client and any isolate
+ * (Cloudflare Workers) can serve any request.
  */
 export class CrudMcpServer {
-  private readonly server: McpServer;
-  private readonly transport: StreamableHTTPTransport;
   private readonly auth: ResolvedAuth;
+  private readonly registrations: ResourceRegistration[] = [];
   private readonly toolNames = new Set<string>();
   private readonly resourcePaths = new Set<string>();
   private autoRegistered = false;
-  private connectPromise?: Promise<void>;
 
   constructor(
     // biome-ignore lint/suspicious/noExplicitAny: re-dispatch targets any Hono app.
     private readonly app: Hono<any, any, any>,
     private readonly options: CrudMcpConfig,
   ) {
-    this.server = new McpServer(
-      { name: options.name, version: options.version },
-      options.instructions ? { instructions: options.instructions } : undefined,
-    );
-    this.transport = new StreamableHTTPTransport();
     this.auth = resolveAuth(options.auth);
     this.auth.mount(app);
   }
 
   /** Register MCP tools for a CRUD resource. `endpoints` is the same map passed to `registerCrud`. */
   resource(path: string, endpoints: ResourceEndpoints, options: ResourceOptions = {}): this {
+    // Register once on a throwaway server to validate and name the tools now
+    // (setup time); each request replays the registrations on a fresh server.
     const names = registerResourceTools(
-      this.server,
+      this.createMcpServer(),
       this.app,
       path,
       endpoints,
@@ -60,8 +65,25 @@ export class CrudMcpServer {
       }
       this.toolNames.add(name);
     }
+    this.registrations.push({ path, endpoints, options });
     this.resourcePaths.add(normalizePath(path));
     return this;
+  }
+
+  private createMcpServer(): McpServer {
+    return new McpServer(
+      { name: this.options.name, version: this.options.version },
+      this.options.instructions ? { instructions: this.options.instructions } : undefined,
+    );
+  }
+
+  /** A server carrying every registered tool, built for a single request. */
+  private buildServer(): McpServer {
+    const server = this.createMcpServer();
+    for (const { path, endpoints, options } of this.registrations) {
+      registerResourceTools(server, this.app, path, endpoints, this.options, options);
+    }
+    return server;
   }
 
   /**
@@ -95,16 +117,13 @@ export class CrudMcpServer {
     return async (c: Context) => {
       const denied = await this.auth.gate(c);
       if (denied) return denied;
-      await this.ensureConnected();
-      return this.transport.handleRequest(c);
+      // Stateless: a transport without sessionIdGenerator serves exactly one
+      // request, and a server binds one transport, so both are per request.
+      const server = this.buildServer();
+      const transport = new StreamableHTTPTransport();
+      await server.connect(transport);
+      return transport.handleRequest(c);
     };
-  }
-
-  private ensureConnected(): Promise<void> {
-    if (!this.connectPromise) {
-      this.connectPromise = this.server.connect(this.transport);
-    }
-    return this.connectPromise;
   }
 }
 

@@ -51,10 +51,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@hono/mcp": "^0.3.6"
+    "@hono/mcp": "^0.4.0"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "hono": ">=4.11.7 <5",
     "hono-crud": "workspace:^",
     "zod": ">=4.0.0"
