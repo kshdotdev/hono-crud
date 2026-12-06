@@ -56,13 +56,13 @@
     "zod": ">=4.0.0"
   },
   "devDependencies": {
-    "drizzle-orm": "^0.45.1",
+    "drizzle-orm": "^0.45.4",
     "drizzle-zod": "^0.8.3",
-    "hono": "^4.11.7",
+    "hono": "^4.13.23",
     "hono-crud": "workspace:*",
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.3",
-    "zod": "^4.3.5"
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
     "drizzle-zod": {

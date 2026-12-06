@@ -54,9 +54,9 @@
     "hono-crud": "workspace:^"
   },
   "devDependencies": {
-    "hono": "^4.11.7",
+    "hono": "^4.13.23",
     "hono-crud": "workspace:*",
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.3"
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3"
   }
 }
