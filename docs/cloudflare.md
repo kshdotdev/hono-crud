@@ -286,7 +286,7 @@ for the options and a full better-auth setup.
 
 ## Testing
 
-`@cloudflare/vitest-pool-workers` runs the suite inside miniflare with real
+`@cloudflare/vitest-plugin` (formerly `@cloudflare/vitest-pool-workers`) runs the suite inside miniflare with real
 D1/KV/R2 bindings — see this repository's `vitest.config.workers.ts` and
 `tests/workers/`. Apply your migrations in a setup file with
 `applyD1Migrations` from `cloudflare:test`, then drive the app through

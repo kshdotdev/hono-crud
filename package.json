@@ -46,7 +46,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@changesets/cli": "^3.1.0",
-    "@cloudflare/vitest-pool-workers": "^0.12.21",
+    "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261203.1",
     "@hono-crud/cache": "workspace:*",
     "@hono-crud/drizzle": "workspace:*",
@@ -74,7 +74,7 @@
     "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.7",
+    "vitest": "^4.1.12",
     "zod": "^4.6.7"
   }
 }

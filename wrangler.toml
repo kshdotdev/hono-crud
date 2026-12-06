@@ -1,4 +1,4 @@
-# Minimal wrangler configuration for vitest-pool-workers tests.
+# Minimal wrangler configuration for the @cloudflare/vitest-plugin tests.
 # Not intended for deployment — used only for local test bindings.
 
 name = "hono-crud-tests"
