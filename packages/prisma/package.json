@@ -78,7 +78,7 @@
     "hono-crud": "workspace:*",
     "pluralize": "^8.0.0",
     "tsup": "^8.5.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "zod": "^4.6.7"
   }
 }
