@@ -49,10 +49,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@scalar/hono-api-reference": "^0.9.48"
+    "@scalar/hono-api-reference": "^0.12.30"
   },
   "peerDependencies": {
-    "hono": ">=4.11.7 <5"
+    "hono": ">=4.12.5 <5"
   },
   "devDependencies": {
     "hono": "^4.13.23",
