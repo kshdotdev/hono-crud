@@ -158,6 +158,8 @@ export {
 } from './core/cursor';
 // Upsert-family soft-delete restore ("match-and-restore" contract).
 export { applyUpsertRestore } from './core/soft-delete';
+// Per-request relation scope taken by buildIncludeOptions / resolveRelationValue*.
+export type { RelationRequestScope } from './core/types';
 export type {
   FetchRelated,
   RelatedRecord,

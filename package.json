@@ -12,7 +12,7 @@
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "build": "pnpm -r build",
@@ -74,7 +74,7 @@
     "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "zod": "^4.6.7"
   }
 }

@@ -45,7 +45,7 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   },
   "publishConfig": {
     "access": "public"
@@ -63,7 +63,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "hono": "^4.13.23",
     "hono-crud": "workspace:*",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "zod": "^4.6.7"
   }

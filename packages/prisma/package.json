@@ -42,7 +42,7 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   },
   "publishConfig": {
     "access": "public"
@@ -77,7 +77,7 @@
     "hono": "^4.13.23",
     "hono-crud": "workspace:*",
     "pluralize": "^8.0.0",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "zod": "^4.6.7"
   }
