@@ -941,7 +941,9 @@ export abstract class DrizzleSearchEndpoint<
     filters: ListFilters,
   ): Promise<SearchResult<InferModelRow<M['model']>>> {
     if (this.fts5) {
-      return this.searchFts5(this.fts5, options, filters);
+      // `return await`, not `return`: a bare return adopts the rejected promise
+      // a microtask later, which workerd reports as an unhandled rejection.
+      return await this.searchFts5(this.fts5, options, filters);
     }
 
     const table = this.getTable();
