@@ -50,7 +50,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@hono/swagger-ui": "^0.5.3"
+    "@hono/swagger-ui": "^0.6.3"
   },
   "peerDependencies": {
     "hono": ">=4.11.7 <5"

@@ -329,8 +329,8 @@ importers:
   packages/swagger:
     dependencies:
       '@hono/swagger-ui':
-        specifier: ^0.5.3
-        version: 0.5.3(hono@4.13.23)
+        specifier: ^0.6.3
+        version: 0.6.3(hono@4.13.23)
     devDependencies:
       hono:
         specifier: ^4.13.23
@@ -1044,8 +1044,8 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@hono/swagger-ui@0.5.3':
-    resolution: {integrity: sha512-Hn90DOOJ62ICJQplQvCDVpi9Jcn6EhtRaiffyJIS53wA5RmRLtMCDQGVc0bor8vQD7JIwpkweWjs+3cycp+IvA==}
+  '@hono/swagger-ui@0.6.3':
+    resolution: {integrity: sha512-shRXUV9E71kIdjF8+1xK/ocPrHNngy+mLA7ZlKmZ0wJxPeA2Lv60z1iIlV8fjJgz4qVtZty/Dzh5DolhmG//JA==}
     peerDependencies:
       hono: '>=4.0.0'
 
@@ -3605,7 +3605,7 @@ snapshots:
     dependencies:
       hono: 4.13.23
 
-  '@hono/swagger-ui@0.5.3(hono@4.13.23)':
+  '@hono/swagger-ui@0.6.3(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
 
