@@ -51,6 +51,8 @@ export type {
   RelationConfig,
   RelationsConfig,
   ResponseEnvelopeInfo,
+  SearchFieldConfig,
+  SearchMode,
   SearchOptions,
   SearchResult,
   SearchResultItem,

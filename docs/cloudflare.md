@@ -192,6 +192,16 @@ available on Workers); D1 has no `gen_random_uuid()`.
 - **Objects cannot be bound.** See the column table above; an encrypted or
   JSON-valued field needs a `text({ mode: 'json' })` column.
 
+## Full-text search
+
+D1 includes SQLite's FTS5. `defineFts5Index()` from `@hono-crud/drizzle`
+generates the virtual table, the sync triggers and a rebuild as migration
+statements, and `DrizzleSearchEndpoint` ranks matches with `bm25()` when
+given the index (`protected fts5 = index`). See
+[FTS5 in Advanced Features](./advanced-features.md#sqlite--cloudflare-d1-fts5).
+Virtual tables block `wrangler d1 export`: drop the index first, then
+recreate it.
+
 ## KV caveats
 
 - TTLs are floored to **60 seconds** by the platform; `KVCacheStorage` keeps

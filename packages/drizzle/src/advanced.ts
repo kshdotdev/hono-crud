@@ -1,4 +1,4 @@
-import { eq, isNull, sql } from 'drizzle-orm';
+import { asc, desc, eq, getTableColumns, getTableName, isNull, sql } from 'drizzle-orm';
 import type { Env } from 'hono';
 import { UpsertEndpoint } from 'hono-crud/internal';
 import { BatchUpsertEndpoint } from 'hono-crud/internal';
@@ -13,7 +13,7 @@ import {
 import { AggregateEndpoint, computeAggregations } from 'hono-crud/internal';
 import { buildIncludeOptions, buildOffsetPageInfo } from 'hono-crud/internal';
 import { isFilterOperator } from 'hono-crud/internal';
-import { SearchEndpoint, searchInMemory } from 'hono-crud/internal';
+import { ConfigurationException, SearchEndpoint, searchInMemory } from 'hono-crud/internal';
 import { ExportEndpoint } from 'hono-crud/internal';
 import { ImportEndpoint } from 'hono-crud/internal';
 import type {
@@ -22,11 +22,24 @@ import type {
   ListFilters,
   MetaInput,
   PaginatedResult,
+  SearchFieldConfig,
   SearchOptions,
   SearchResult,
+  SearchResultItem,
 } from 'hono-crud/internal';
 import type { InferModelRow, ModelObject } from 'hono-crud/internal';
 import { getDrizzleDb } from './connection';
+import {
+  FTS5_RANK_KEY,
+  FTS5_SNIPPET_KEY,
+  type Fts5Index,
+  type Fts5PrefixMatch,
+  buildFts5Hits,
+  buildFts5Match,
+  fts5MinScoreToRank,
+  fts5RankToScore,
+  renderFts5Snippet,
+} from './fts5';
 import {
   type DrizzleColumn,
   type DrizzleDatabaseConstraint,
@@ -35,6 +48,7 @@ import {
   type DrizzleTable,
   and,
   batchLoadDrizzleRelations,
+  buildDrizzleListWhere,
   buildWhereCondition,
   cast,
   executeDrizzleListQuery,
@@ -801,10 +815,13 @@ export abstract class DrizzleAggregateEndpoint<
  * Provides full-text search with relevance scoring and highlighting.
  *
  * For PostgreSQL, this can leverage native tsvector/tsquery for better performance.
- * For SQLite/MySQL/PostgreSQL non-vector mode, it falls back to dialect-native
- * substring-position search (INSTR/POSITION/LOCATE) with in-memory scoring.
+ * For SQLite / Cloudflare D1, set {@link DrizzleSearchEndpoint.fts5} to an
+ * index from `defineFts5Index()` for FTS5 full-text search ranked by bm25.
+ * Otherwise it falls back to dialect-native substring-position search
+ * (INSTR/POSITION/LOCATE) with in-memory scoring.
  *
  * Features:
+ * - SQLite/D1: FTS5 MATCH with bm25 ranking, prefix matching and snippets
  * - PostgreSQL: Uses to_tsvector() and plainto_tsquery() for native full-text search
  * - Fallback: dialect-native substring match with in-memory scoring
  * - Configurable field weights
@@ -869,6 +886,40 @@ export abstract class DrizzleSearchEndpoint<
    */
   protected vectorConfig = 'english';
 
+  /**
+   * SQLite / D1 FTS5 index (from `defineFts5Index()`). When set, search runs
+   * as an FTS5 `MATCH` against this external-content index: rows are ranked
+   * by `bm25()` in SQL (weighted by the searchable fields' weights) before
+   * pagination, prefix matching follows {@link fts5PrefixMatch}, and
+   * highlights come from FTS5 `snippet()`. Requires `dialect: 'sqlite'`.
+   *
+   * Without `searchFields`/`searchableFields`, the indexed columns are the
+   * searchable fields. Explicitly configured searchable fields must all be
+   * indexed columns.
+   */
+  protected fts5?: Fts5Index;
+
+  /**
+   * FTS5 prefix matching: `'last'` (default) makes the last term a prefix
+   * (search-as-you-type: `super mar` → `super AND mar*`), `'all'` makes every
+   * term a prefix, `'none'` matches whole tokens only.
+   */
+  protected fts5PrefixMatch: Fts5PrefixMatch = 'last';
+
+  /** Approximate snippet length, in tokens, of FTS5 highlights (1-64). */
+  protected fts5SnippetTokens = 24;
+
+  protected override getSearchableFields(): Record<string, SearchFieldConfig> {
+    const configured =
+      Object.keys(this.searchableFields).length > 0 || this.searchFields.length > 0;
+    if (this.fts5 && !configured) {
+      return Object.fromEntries(
+        this.fts5.fields.map((field) => [field, { weight: this.fieldWeights[field] ?? 1 }]),
+      );
+    }
+    return super.getSearchableFields();
+  }
+
   protected getTable(): DrizzleTable {
     return getTable(this._meta);
   }
@@ -884,6 +935,10 @@ export abstract class DrizzleSearchEndpoint<
     options: SearchOptions,
     filters: ListFilters,
   ): Promise<SearchResult<InferModelRow<M['model']>>> {
+    if (this.fts5) {
+      return this.searchFts5(this.fts5, options, filters);
+    }
+
     const table = this.getTable();
 
     // Search-specific SQL — plugged into the shared list-query executor as
@@ -1010,6 +1065,147 @@ export abstract class DrizzleSearchEndpoint<
 
     return {
       items: resultsWithRelations,
+      totalCount,
+    };
+  }
+
+  /**
+   * FTS5 search path (SQLite / D1). Joins the content table to the FTS5 hits
+   * (`rowid`, `bm25()`, `snippet()` per column), applies the same WHERE as
+   * List (soft-delete, filters, tenant scope), counts, and pages in SQL.
+   * Order: bm25 rank (best first), then the primary key; an explicit
+   * `order_by` (`?sort=` or `defaultSort`) takes precedence over the rank.
+   */
+  protected async searchFts5(
+    index: Fts5Index,
+    options: SearchOptions,
+    filters: ListFilters,
+  ): Promise<SearchResult<InferModelRow<M['model']>>> {
+    if (this.dialect !== 'sqlite') {
+      throw new ConfigurationException(
+        `fts5 search requires dialect 'sqlite' (SQLite / Cloudflare D1), got '${this.dialect}'.`,
+      );
+    }
+    const table = this.getTable();
+    const tableName = getTableName(table as unknown as Parameters<typeof getTableName>[0]);
+    if (tableName !== index.tableName) {
+      throw new ConfigurationException(
+        `fts5 index '${index.name}' indexes table '${index.tableName}', but this endpoint's model table is '${tableName}'.`,
+      );
+    }
+
+    const searchableFields = this.getSearchableFields();
+    const notIndexed = Object.keys(searchableFields).filter((f) => !index.fields.includes(f));
+    if (notIndexed.length > 0) {
+      throw new ConfigurationException(
+        `Searchable fields [${notIndexed.join(', ')}] are not columns of fts5 index '${index.name}' (indexed: ${index.fields.join(', ')}).`,
+      );
+    }
+
+    const fieldsToSearch = (options.fields ?? Object.keys(searchableFields)).filter((f) =>
+      index.fields.includes(f),
+    );
+    const restrict = fieldsToSearch.length > 0 && fieldsToSearch.length < index.fields.length;
+    const match = buildFts5Match(options.query, {
+      mode: options.mode,
+      prefix: this.fts5PrefixMatch,
+      columns: restrict
+        ? fieldsToSearch.map((f) => index.columnNames[index.fields.indexOf(f)])
+        : undefined,
+    });
+    if (match === null || fieldsToSearch.length === 0) {
+      return { items: [], totalCount: 0 };
+    }
+
+    const weights = index.fields.map((field) => {
+      const weight = searchableFields[field]?.weight ?? 1;
+      return Number.isFinite(weight) ? weight : 1;
+    });
+    const snippetTokens = Math.min(64, Math.max(1, Math.trunc(this.fts5SnippetTokens)));
+    const hits = buildFts5Hits(index, match, weights, snippetTokens);
+
+    const whereClause = buildDrizzleListWhere({
+      table,
+      filters,
+      dialect: this.dialect,
+      softDeleteConfig: this.getSoftDeleteConfig(),
+      extraConditions:
+        options.minScore > 0 ? [sql`${hits.rank} <= ${fts5MinScoreToRank(options.minScore)}`] : [],
+    });
+
+    const db = this.getDb();
+    const countResult = await cast(db)
+      .select({ count: sql<number>`count(*)` })
+      .from(table)
+      .innerJoin(hits.source, hits.on)
+      .where(whereClause);
+    const totalCount = readCount(countResult);
+
+    const primaryKeys = this._meta.model.primaryKeys;
+    const orderBy = filters.options.order_by;
+    const direction = filters.options.order_by_direction === 'desc' ? desc : asc;
+    const order: unknown[] = orderBy
+      ? [direction(this.getColumn(orderBy)), asc(hits.rank)]
+      : [asc(hits.rank)];
+    for (const key of primaryKeys) {
+      if (key !== orderBy) order.push((orderBy ? direction : asc)(this.getColumn(key)));
+    }
+
+    const page = filters.options.page || 1;
+    const perPage = filters.options.per_page || this.defaultPerPage;
+    const rows = await cast<Record<string, unknown>>(db)
+      .select({
+        ...getTableColumns(table as unknown as Parameters<typeof getTableColumns>[0]),
+        ...hits.selection,
+      })
+      .from(table)
+      .innerJoin(hits.source, hits.on)
+      .where(whereClause)
+      .orderBy(...order)
+      .limit(perPage)
+      .offset((page - 1) * perPage);
+
+    const hitsOut: SearchResultItem<InferModelRow<M['model']>>[] = rows.map((row) => {
+      const item: Record<string, unknown> = {};
+      const snippets: string[] = [];
+      for (const [key, value] of Object.entries(row)) {
+        if (key === FTS5_RANK_KEY) continue;
+        if (key.startsWith(FTS5_SNIPPET_KEY)) {
+          snippets[Number(key.slice(FTS5_SNIPPET_KEY.length))] = value as string;
+          continue;
+        }
+        item[key] = value;
+      }
+      const highlights: Record<string, string[]> = {};
+      const matchedFields: string[] = [];
+      index.fields.forEach((field, i) => {
+        if (!fieldsToSearch.includes(field)) return;
+        const html = renderFts5Snippet(snippets[i], this.highlightTag);
+        if (html === null) return;
+        matchedFields.push(field);
+        highlights[field] = [html];
+      });
+      return {
+        item: item as InferModelRow<M['model']>,
+        score: fts5RankToScore(Number(row[FTS5_RANK_KEY])),
+        matchedFields,
+        ...(options.highlight ? { highlights } : {}),
+      };
+    });
+
+    const includeOptions = buildIncludeOptions(
+      filters.options.include,
+      this.getRelationScope(filters.options.withDeleted),
+    );
+    const itemsWithRelations = await batchLoadDrizzleRelations(
+      db,
+      hitsOut.map((hit) => hit.item),
+      this._meta,
+      includeOptions,
+    );
+
+    return {
+      items: hitsOut.map((hit, i) => ({ ...hit, item: itemsWithRelations[i] })),
       totalCount,
     };
   }
