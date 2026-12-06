@@ -10,7 +10,7 @@
     "url": "git+https://github.com/kshdotdev/hono-crud.git"
   },
   "type": "module",
-  "packageManager": "pnpm@9.15.9",
+  "packageManager": "pnpm@10.34.9",
   "engines": {
     "node": ">=20.19.0"
   },
@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "@changesets/cli": "^2.31.1",
+    "@changesets/cli": "^3.1.0",
     "@cloudflare/vitest-pool-workers": "^0.12.21",
     "@cloudflare/workers-types": "^4.20260702.1",
     "@hono-crud/cache": "workspace:*",

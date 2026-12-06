@@ -1,3 +1,13 @@
 packages:
   - 'packages/*'
   - 'examples/local-consumer'
+
+# pnpm 10 runs no dependency build scripts unless listed here.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - esbuild
+  - prisma
+  - workerd
+# sharp ships prebuilt binaries in @img/sharp-*; its script only builds from source as a fallback.
+ignoredBuiltDependencies:
+  - sharp
