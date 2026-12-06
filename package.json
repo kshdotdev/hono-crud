@@ -59,7 +59,7 @@
     "@hono-crud/swagger": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.4",
-    "@libsql/client": "^0.15.15",
+    "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
