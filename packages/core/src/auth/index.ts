@@ -50,6 +50,10 @@ export {
   defaultHashAPIKey,
 } from './middleware/api-key';
 
+// Session middleware (external auth libraries: better-auth, Lucia, ...)
+export { createSessionAuthMiddleware } from './middleware/session';
+export type { SessionAuthConfig } from './middleware/session';
+
 // Combined middleware
 export {
   createAuthMiddleware,
