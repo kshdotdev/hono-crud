@@ -242,8 +242,10 @@ app.use('/users/:id/*', requireOwnership((ctx) => ctx.req.param('id')));
 // Owner OR admin
 app.use('/posts/:id/*', requireOwnershipOrRole(
   async (ctx) => {
-    const post = await db.posts.findFirst({ where: { id: ctx.req.param('id') } });
-    return post?.authorId ?? '';
+    const id = ctx.req.param('id');
+    if (!id) return undefined; // undefined never matches: access is denied
+    const post = await db.posts.findFirst({ where: { id } });
+    return post?.authorId;
   },
   'admin'
 ));

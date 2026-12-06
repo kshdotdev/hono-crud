@@ -7,7 +7,7 @@ import type { InferModelRow, MetaInput, OpenAPIRouteSchema } from '../core/types
 import { type CsvParseOptions, parseCsv, validateCsvHeaders } from '../utils/csv';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
-import { type ModelObject, getSchemaFields } from './types';
+import { getSchemaFields, type ModelObject } from './types';
 
 // ============================================================================
 // Import Types

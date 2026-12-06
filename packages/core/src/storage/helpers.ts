@@ -1,6 +1,12 @@
 import type { Context } from 'hono';
 import type { StorageEnv } from './types';
 
+export { getAuditStorage, getAuditStorageRequired, resolveAuditStorage } from '../audit';
+export {
+  getAPIKeyStorage,
+  getAPIKeyStorageRequired,
+  resolveAPIKeyStorage,
+} from '../auth/storage/memory';
 // Re-export the storage-feature getters/resolvers from their home feature
 // modules. Each feature module is the single canonical definition site (the
 // quartet lives next to its `createStorageFeature` call); this barrel keeps
@@ -10,17 +16,11 @@ export {
   getLoggingStorageRequired,
   resolveLoggingStorage,
 } from '../logging/middleware';
-export { getAuditStorage, getAuditStorageRequired, resolveAuditStorage } from '../audit';
 export {
   getVersioningStorage,
   getVersioningStorageRequired,
   resolveVersioningStorage,
 } from '../versioning';
-export {
-  getAPIKeyStorage,
-  getAPIKeyStorageRequired,
-  resolveAPIKeyStorage,
-} from '../auth/storage/memory';
 
 // ============================================================================
 // Type-Safe Context Variable Access

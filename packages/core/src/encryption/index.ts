@@ -1,14 +1,14 @@
 export {
-  encryptValue,
-  decryptValue,
-  isEncryptedValue,
-  encryptFields,
   decryptFields,
+  decryptValue,
+  encryptFields,
+  encryptValue,
+  isEncryptedValue,
   StaticKeyProvider,
 } from './crypto';
-export { encryptedValueSchema } from './types';
 export type {
+  EncryptedValue,
   EncryptionKeyProvider,
   FieldEncryptionConfig,
-  EncryptedValue,
 } from './types';
+export { encryptedValueSchema } from './types';

@@ -9,7 +9,7 @@
  * different document per tenant (e.g. tenant-scoped custom fields).
  */
 
-import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { type ZodObject, type ZodRawShape, z } from 'zod';
 
 import { resolveInstanceSchemaTags } from '../core/generate-endpoint-class';

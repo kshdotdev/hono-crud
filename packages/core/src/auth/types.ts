@@ -426,10 +426,14 @@ export type AuthorizationCheck<E extends AuthEnv = AuthEnv> = (
 /**
  * Function to extract owner ID from a request.
  * Used for ownership-based authorization.
+ *
+ * Returning `undefined` (no owner could be resolved, e.g. a missing path
+ * param: `ctx.req.param('id')` is `string | undefined` on an untyped path)
+ * never matches the user, so the ownership check fails.
  */
 export type OwnershipExtractor<E extends AuthEnv = AuthEnv> = (
   ctx: Context<E>,
-) => string | Promise<string>;
+) => string | undefined | Promise<string | undefined>;
 
 /**
  * A guard is a middleware that checks authorization.

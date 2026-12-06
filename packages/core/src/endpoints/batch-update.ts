@@ -4,7 +4,7 @@ import { getManagedInputExclusions } from '../core/managed-fields';
 import type { HookMode, InferModelRow, MetaInput, OpenAPIRouteSchema } from '../core/types';
 import { CrudEndpoint } from './base';
 import { batchResultResponses, errorResponseSchema, mergeRouteSchema } from './responses';
-import { type ModelObject, getSchemaFields } from './types';
+import { getSchemaFields, type ModelObject } from './types';
 
 /**
  * Item format for batch updates.

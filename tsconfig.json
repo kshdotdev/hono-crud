@@ -2,7 +2,6 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "baseUrl": ".",
     "paths": {
       "hono-crud": ["./packages/core/src/index.ts"],
       "hono-crud/*": ["./packages/core/src/*"]

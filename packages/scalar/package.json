@@ -43,20 +43,20 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   },
   "publishConfig": {
     "access": "public"
   },
   "dependencies": {
-    "@scalar/hono-api-reference": "^0.9.19"
+    "@scalar/hono-api-reference": "^0.12.30"
   },
   "peerDependencies": {
-    "hono": ">=4.11.7 <5"
+    "hono": ">=4.12.5 <5"
   },
   "devDependencies": {
-    "hono": "^4.11.7",
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.3"
+    "hono": "^4.13.23",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3"
   }
 }

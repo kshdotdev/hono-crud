@@ -15,7 +15,7 @@ import type {
 } from '../core/types';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
-import { type ModelObject, getSchemaFields } from './types';
+import { getSchemaFields, type ModelObject } from './types';
 
 /**
  * Result of an upsert operation indicating whether it was a create or update.

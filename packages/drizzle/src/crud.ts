@@ -1,37 +1,38 @@
 import { eq, isNotNull, sql } from 'drizzle-orm';
 import type { Env } from 'hono';
-import {
-  buildCursorPage,
-  buildIncludeOptions,
-  buildOffsetPageInfo,
-  getLogger,
-} from 'hono-crud/internal';
-import { CreateEndpoint } from 'hono-crud/internal';
-import { ReadEndpoint } from 'hono-crud/internal';
-import { UpdateEndpoint } from 'hono-crud/internal';
-import { DeleteEndpoint } from 'hono-crud/internal';
-import { ListEndpoint } from 'hono-crud/internal';
-import { RestoreEndpoint } from 'hono-crud/internal';
 import type {
   IncludeOptions,
+  InferModelRow,
   ListFilters,
   MetaInput,
+  ModelObject,
   NestedUpdateInput,
   NestedWriteResult,
   PaginatedResult,
   RelationConfig,
 } from 'hono-crud/internal';
-import type { InferModelRow, ModelObject } from 'hono-crud/internal';
+import {
+  buildCursorPage,
+  buildIncludeOptions,
+  buildOffsetPageInfo,
+  CreateEndpoint,
+  DeleteEndpoint,
+  getLogger,
+  ListEndpoint,
+  ReadEndpoint,
+  RestoreEndpoint,
+  UpdateEndpoint,
+} from 'hono-crud/internal';
 import { getDrizzleDb } from './connection';
 import {
+  and,
+  batchLoadDrizzleRelations,
+  cast,
   type DrizzleColumn,
   type DrizzleDatabaseConstraint,
   type DrizzleDialect,
   type DrizzleSql,
   type DrizzleTable,
-  and,
-  batchLoadDrizzleRelations,
-  cast,
   executeDrizzleListQuery,
   getColumn,
   getTable,
@@ -92,7 +93,7 @@ export abstract class DrizzleCreateEndpoint<
   protected useTransaction = false;
 
   /** Current transaction context (set during transaction execution) */
-  protected declare _tx?: DrizzleDatabaseConstraint;
+  declare protected _tx?: DrizzleDatabaseConstraint;
 
   /**
    * Gets the database instance to use. Checks in order:
@@ -289,7 +290,7 @@ export abstract class DrizzleUpdateEndpoint<
   protected useTransaction = false;
 
   /** Current transaction context (set during transaction execution) */
-  protected declare _tx?: DrizzleDatabaseConstraint;
+  declare protected _tx?: DrizzleDatabaseConstraint;
 
   /** Gets the database instance from property, transaction, or context */
   protected getDb(): DB {
@@ -550,7 +551,7 @@ export abstract class DrizzleDeleteEndpoint<
   protected useTransaction = false;
 
   /** Current transaction context (set during transaction execution) */
-  protected declare _tx?: DrizzleDatabaseConstraint;
+  declare protected _tx?: DrizzleDatabaseConstraint;
 
   /** Gets the database instance from property, transaction, or context */
   protected getDb(): DB {
@@ -865,7 +866,7 @@ export abstract class DrizzleRestoreEndpoint<
   protected useTransaction = false;
 
   /** Current transaction context (set during transaction execution) */
-  protected declare _tx?: DrizzleDatabaseConstraint;
+  declare protected _tx?: DrizzleDatabaseConstraint;
 
   /** Gets the database instance from property, transaction, or context */
   protected getDb(): DB {

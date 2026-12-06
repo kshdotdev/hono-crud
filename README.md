@@ -582,7 +582,7 @@ See the [examples/](./examples) directory for complete working applications:
 
 ## Requirements
 
-- Node.js >= 20.19
+- Node.js >= 22.12
 - TypeScript >= 5.0
 
 ## License

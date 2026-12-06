@@ -2,15 +2,15 @@ export {
   CrudEventEmitter,
   eventEmitterRegistry,
   getEventEmitter,
-  setEventEmitter,
   resolveEventEmitter,
+  setEventEmitter,
 } from './emitter';
-export { registerWebhooks } from './webhook';
-export { CRUD_EVENT_TYPES } from './types';
 export type {
-  CrudEventType,
-  CrudEventPayload,
   CrudEventListener,
+  CrudEventPayload,
+  CrudEventType,
   EventSubscription,
 } from './types';
-export type { WebhookEndpoint, WebhookConfig, WebhookDeliveryResult } from './webhook';
+export { CRUD_EVENT_TYPES } from './types';
+export type { WebhookConfig, WebhookDeliveryResult, WebhookEndpoint } from './webhook';
+export { registerWebhooks } from './webhook';

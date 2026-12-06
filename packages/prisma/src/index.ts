@@ -1,11 +1,11 @@
+export * from './advanced';
+export * from './batch';
 export { getPrismaClient } from './connection';
+export * from './crud';
+export { createPrismaCrud, type PrismaCrudClasses } from './factory';
 // The structural client constraint endpoints accept (`prisma = ...`,
 // `createPrismaCrud(prisma, meta)`) — exported so consumers can name it.
 export type { PrismaClient } from './helpers';
-export { createPrismaCrud, type PrismaCrudClasses } from './factory';
-export * from './crud';
-export * from './batch';
-export * from './advanced';
 
 import type { AdapterBundle } from 'hono-crud/internal';
 import {

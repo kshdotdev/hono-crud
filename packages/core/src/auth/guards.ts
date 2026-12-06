@@ -193,8 +193,10 @@ export function requireAuth<E extends AuthEnv = AuthEnv>(
  *
  * // Get owner ID from fetched resource
  * app.use('/posts/:id/*', requireOwnership(async (ctx) => {
- *   const post = await db.posts.findUnique({ where: { id: ctx.req.param('id') } });
- *   return post?.authorId || '';
+ *   const id = ctx.req.param('id');
+ *   if (!id) return undefined;
+ *   const post = await db.posts.findUnique({ where: { id } });
+ *   return post?.authorId;
  * }));
  * ```
  */
@@ -208,7 +210,7 @@ export function requireOwnership<E extends AuthEnv = AuthEnv>(
     }
 
     const ownerId = await getOwnerId(ctx);
-    if (user.id !== ownerId) {
+    if (ownerId === undefined || user.id !== ownerId) {
       throw new ForbiddenException('Access denied: not resource owner');
     }
 
@@ -248,7 +250,7 @@ export function requireOwnershipOrRole<E extends AuthEnv = AuthEnv>(
 
     // Check if user is owner
     const ownerId = await getOwnerId(ctx);
-    if (user.id === ownerId) {
+    if (ownerId !== undefined && user.id === ownerId) {
       await next();
       return;
     }

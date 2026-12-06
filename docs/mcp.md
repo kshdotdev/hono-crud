@@ -294,13 +294,14 @@ const result = await client.callTool({
 });
 ```
 
-At the protocol level it's JSON-RPC 2.0. Clients send `initialize`, then `notifications/initialized`, then `tools/list` / `tools/call`. Requests must accept both JSON and SSE and echo the session id returned by `initialize`:
+At the protocol level it's JSON-RPC 2.0. Clients send `initialize`, then `notifications/initialized`, then `tools/list` / `tools/call`. Requests must accept both JSON and SSE:
 
 ```
 content-type: application/json
 accept: application/json, text/event-stream
-mcp-session-id: <id from the initialize response>
 ```
+
+The endpoint is stateless: it issues no `mcp-session-id`, and each request is served by its own MCP server instance, so any isolate or replica (Cloudflare Workers included) can answer any request.
 
 ```jsonc
 // tools/call

@@ -85,7 +85,7 @@ function defaultExtractUser(claims: JWTClaims): AuthUser {
  */
 function decodeAndAssertAlg(token: string, algorithm: JWTAlgorithm): void {
   const decoded = decode(token);
-  if (!decoded || !decoded.header) {
+  if (!decoded?.header) {
     throw new UnauthorizedException('Invalid token format');
   }
 
@@ -243,7 +243,7 @@ export async function verifyJWT(token: string, config: JWTConfig): Promise<JWTCl
 export function decodeJWT(token: string): { header: unknown; payload: JWTPayload } | null {
   try {
     const decoded = decode(token);
-    if (!decoded || !decoded.header || !decoded.payload) {
+    if (!decoded?.header || !decoded.payload) {
       return null;
     }
     return {

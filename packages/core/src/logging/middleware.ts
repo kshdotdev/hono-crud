@@ -13,9 +13,9 @@ import { getClientIp, getUserId } from '../utils/request-info';
 import { getWaitUntil } from '../utils/wait-until';
 import type {
   LogEntry,
-  LogLevel,
   LoggingConfig,
   LoggingStorage,
+  LogLevel,
   PathPattern,
   RedactField,
 } from './types';

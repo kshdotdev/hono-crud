@@ -1,5 +1,5 @@
 import type { Context, Hono, MiddlewareHandler } from 'hono';
-import { UnauthorizedException, extractBearerToken } from 'hono-crud/internal';
+import { extractBearerToken, UnauthorizedException } from 'hono-crud/internal';
 import type { Identity, McpAuthOptions } from './types';
 
 export interface ResolvedAuth {

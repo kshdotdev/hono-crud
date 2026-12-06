@@ -1,8 +1,8 @@
-export { apiVersion, getApiVersion, getApiVersionConfig, apiVersionedResponse } from './middleware';
+export { apiVersion, apiVersionedResponse, getApiVersion, getApiVersionConfig } from './middleware';
 export type {
+  ApiVersionConfig,
+  ApiVersionEnv,
+  ApiVersioningConfig,
   ApiVersionStrategy,
   ApiVersionTransformer,
-  ApiVersionConfig,
-  ApiVersioningConfig,
-  ApiVersionEnv,
 } from './types';

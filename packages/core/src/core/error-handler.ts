@@ -6,7 +6,7 @@ import { getWaitUntil } from '../utils/wait-until';
 import { ApiException, InputValidationException } from './exceptions';
 import { getLogger } from './logger';
 import { jsonResponse } from './route';
-import { type ResponseEnvelope, type StructuredError, readResponseEnvelope } from './types';
+import { type ResponseEnvelope, readResponseEnvelope, type StructuredError } from './types';
 
 /**
  * Error mapper: transforms unknown errors to ApiException.
