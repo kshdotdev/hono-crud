@@ -27,13 +27,12 @@ export type SchemaKeys<T extends ZodObject<ZodRawShape>> = keyof z.infer<T>;
  * code) it degrades to `string` — permissive by design: wide code keeps
  * compiling, it just gets no autocomplete or rejection.
  */
-export type RelationNamesOf<M extends MetaInput> = NonNullable<
-  M['model']['relations']
-> extends infer R
-  ? [R] extends [never]
-    ? never
-    : Extract<keyof R, string>
-  : never;
+export type RelationNamesOf<M extends MetaInput> =
+  NonNullable<M['model']['relations']> extends infer R
+    ? [R] extends [never]
+      ? never
+      : Extract<keyof R, string>
+    : never;
 
 /**
  * Schema (column) field names of a MetaInput's model, as a literal union.
@@ -1380,9 +1379,10 @@ export type DefinedMeta<
   TTable,
   TRelations extends RelationsConfig,
   F extends ZodObject<ZodRawShape> | undefined,
-> = F extends ZodObject<ZodRawShape>
-  ? Omit<MetaInput<T, TTable, TRelations>, 'fields'> & { fields: F }
-  : MetaInput<T, TTable, TRelations>;
+> =
+  F extends ZodObject<ZodRawShape>
+    ? Omit<MetaInput<T, TTable, TRelations>, 'fields'> & { fields: F }
+    : MetaInput<T, TTable, TRelations>;
 
 // ============================================================================
 // Soft Delete Helpers
@@ -1833,11 +1833,12 @@ export type InferModel<M extends Model> = z.infer<M['schema']>;
  * delegate-name string). Spelled over `Model`'s own generics so the interface
  * can name its row; consumers use {@link InferModelRow}.
  */
-type RowOf<T extends ZodObject<ZodRawShape>, TTable> = NonNullable<TTable> extends {
-  $inferSelect: infer R extends Record<string, unknown>;
-}
-  ? R
-  : z.infer<T>;
+type RowOf<T extends ZodObject<ZodRawShape>, TTable> =
+  NonNullable<TTable> extends {
+    $inferSelect: infer R extends Record<string, unknown>;
+  }
+    ? R
+    : z.infer<T>;
 
 /**
  * Infer the stored row type from a Model — what `serializer` and the

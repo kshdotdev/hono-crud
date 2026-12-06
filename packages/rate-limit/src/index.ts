@@ -1,52 +1,47 @@
 // Types
-export type {
-  FixedWindowEntry,
-  SlidingWindowEntry,
-  RateLimitEntry,
-  RateLimitStorage,
-  RateLimitResult,
-  KeyStrategy,
-  KeyExtractor,
-  RateLimitAlgorithm,
-  RateLimitTier,
-  TierFunction,
-  OnRateLimitExceeded,
-  PathPattern,
-  RateLimitConfig,
-  RateLimitEnv,
-} from './types';
 
 // Exception
 export { RateLimitExceededException } from './exceptions';
-
-// Utilities
-export {
-  extractIP,
-  extractUserId,
-  extractAPIKey,
-  matchPath,
-  shouldSkipPath,
-  generateKey,
-} from './utils';
-
 // Middleware + storage feature (set/get/getRequired/resolve quartet + registry)
 export {
-  DEFAULT_RATE_LIMIT_KEY_PREFIX,
   createRateLimitMiddleware,
-  rateLimitStorageRegistry,
-  setRateLimitStorage,
+  DEFAULT_RATE_LIMIT_KEY_PREFIX,
   getRateLimitStorage,
   getRateLimitStorageRequired,
-  resolveRateLimitStorage,
+  rateLimitStorageRegistry,
   resetRateLimit,
+  resolveRateLimitStorage,
+  setRateLimitStorage,
 } from './middleware';
-
+export type { KVRateLimitStorageOptions } from './storage/cloudflare-kv';
+export { KVRateLimitStorage } from './storage/cloudflare-kv';
+export type { MemoryRateLimitStorageOptions } from './storage/memory';
 // Storage implementations
 export { MemoryRateLimitStorage } from './storage/memory';
-export type { MemoryRateLimitStorageOptions } from './storage/memory';
-
-export { RedisRateLimitStorage } from './storage/redis';
 export type { RedisRateLimitClient, RedisRateLimitStorageOptions } from './storage/redis';
-
-export { KVRateLimitStorage } from './storage/cloudflare-kv';
-export type { KVRateLimitStorageOptions } from './storage/cloudflare-kv';
+export { RedisRateLimitStorage } from './storage/redis';
+export type {
+  FixedWindowEntry,
+  KeyExtractor,
+  KeyStrategy,
+  OnRateLimitExceeded,
+  PathPattern,
+  RateLimitAlgorithm,
+  RateLimitConfig,
+  RateLimitEntry,
+  RateLimitEnv,
+  RateLimitResult,
+  RateLimitStorage,
+  RateLimitTier,
+  SlidingWindowEntry,
+  TierFunction,
+} from './types';
+// Utilities
+export {
+  extractAPIKey,
+  extractIP,
+  extractUserId,
+  generateKey,
+  matchPath,
+  shouldSkipPath,
+} from './utils';

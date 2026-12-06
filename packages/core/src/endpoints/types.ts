@@ -1,6 +1,8 @@
 import type { ZodObject, ZodRawShape } from 'zod';
 import { InputValidationException } from '../core/exceptions';
 import type {
+  defineMeta,
+  defineModel,
   FilterCondition,
   FilterConfig,
   FilterOperator,
@@ -13,26 +15,25 @@ import type {
   Model,
   SchemaKeys,
   SortSpec,
-  defineMeta,
-  defineModel,
 } from '../core/types';
 import { isFilterOperator } from '../core/types';
 
 // Re-export core types
 export type {
-  FilterConfig,
+  defineMeta,
+  defineModel,
   FilterCondition,
+  FilterConfig,
   FilterOperator,
   HookMode,
+  InferMeta,
+  InferModel,
   ListFilters,
   ListOptions,
   MetaInput,
   Model,
-  InferModel,
-  InferMeta,
   SchemaKeys,
 };
-export type { defineModel, defineMeta };
 
 // Query-string parsing options for `parseListFilters` (runtime parser input).
 // Distinct from the declarative author-facing list config in `config/index.ts`.

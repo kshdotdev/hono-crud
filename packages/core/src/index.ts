@@ -21,69 +21,54 @@ import type { StorageEnv } from './storage/types';
  */
 export type HonoCrudEnv = AuthEnv & LoggingEnv & StorageEnv & TenantEnv & ApiVersionEnv;
 
-// Core exports
-export { OpenAPIRoute, isRouteClass } from './core/route';
-export { fromHono, HonoOpenAPIHandler } from './core/openapi';
-export type { OpenAPIConfig, RouterOptions, RegisteredRoute } from './core/openapi';
-export { buildPerTenantOpenApi, wrapCacheStorageForOpenApi } from './openapi/lazy';
+// Config-Based API. The endpoint-config TYPES live canonically on
+// 'hono-crud/config'; only the function is part of the CRUD core.
+export { defineEndpoints } from './config/index';
+export { parseAggregateField, parseAggregateQuery } from './core/aggregate';
+export { applyComputedFields, applyComputedFieldsToArray } from './core/computed-fields';
+export type { ContextKey } from './core/context-keys';
+// Context-var key registry (single source of truth for context-var keys)
+export { CONTEXT_KEYS } from './core/context-keys';
+export { decodeCursor, encodeCursor } from './core/cursor';
 export type {
-  PerTenantOpenApiCache,
-  PerTenantOpenApiOptions,
-} from './openapi/lazy';
-export { toOpenApiPaths } from './openapi/paths';
-export type { OpenApiPathItem, ToOpenApiPathsOptions } from './openapi/paths';
-export {
-  ApiException,
-  InputValidationException,
-  NotFoundException,
-  ConflictException,
-  UnauthorizedException,
-  ForbiddenException,
-  AggregationException,
-  CacheException,
-  ConfigurationException,
-} from './core/exceptions';
+  ErrorHandlerConfig,
+  ErrorHook,
+  ErrorMapper,
+} from './core/error-handler';
 export {
   createErrorHandler,
-  zodErrorMapper,
   resolveErrorEnvelope,
-} from './core/error-handler';
-export type {
-  ErrorMapper,
-  ErrorHook,
-  ErrorHandlerConfig,
+  zodErrorMapper,
 } from './core/error-handler';
 export {
-  getTimestampsConfig,
-  getManagedInputExclusions,
-  applyManagedInsertFields,
-  applyManagedUpdateFields,
-  assertIdStrategySupported,
-  stripManagedInsertFields,
-  mapUniqueViolation,
-  causeChain,
-  rethrowAsConstraintError,
-} from './core/managed-fields';
+  AggregationException,
+  ApiException,
+  CacheException,
+  ConfigurationException,
+  ConflictException,
+  ForbiddenException,
+  InputValidationException,
+  NotFoundException,
+  UnauthorizedException,
+} from './core/exceptions';
+export type { Logger } from './core/logger';
+// Logger exports
+export { getLogger, setLogger } from './core/logger';
 export type {
   AdapterKind,
   NormalizedTimestampsConfig,
 } from './core/managed-fields';
 export {
-  defineModel,
-  defineMeta,
-  RESPONSE_ENVELOPE_CONTEXT_KEY,
-  FILTER_OPERATORS,
-  isFilterOperator,
-  assertNever,
-  SORT_DIRECTIONS,
-  SEARCH_MODES,
-  AGGREGATE_OPERATIONS,
-  validationIssueSchema,
-  structuredErrorSchema,
-  errorEnvelopeSchema,
-  successEnvelopeSchema,
-} from './core/types';
-export { defineModels, defineModelsExtending } from './core/model-registry';
+  applyManagedInsertFields,
+  applyManagedUpdateFields,
+  assertIdStrategySupported,
+  causeChain,
+  getManagedInputExclusions,
+  getTimestampsConfig,
+  mapUniqueViolation,
+  rethrowAsConstraintError,
+  stripManagedInsertFields,
+} from './core/managed-fields';
 export type {
   DefineModelsConfig,
   DefineModelsExtendConfig,
@@ -92,191 +77,24 @@ export type {
   WiredModel,
   WiredModels,
 } from './core/model-registry';
-export { encodeCursor, decodeCursor } from './core/cursor';
-export { applyComputedFields, applyComputedFieldsToArray } from './core/computed-fields';
+export { defineModels, defineModelsExtending } from './core/model-registry';
 export { extractNestedData, isDirectNestedData } from './core/nested-writes';
-export { parseAggregateField, parseAggregateQuery } from './core/aggregate';
-export { applyUpsertRestore, getSoftDeleteConfig } from './core/soft-delete';
-export { parseSearchMode } from './endpoints/search-utils';
+export type { OpenAPIConfig, RegisteredRoute, RouterOptions } from './core/openapi';
+export { fromHono, HonoOpenAPIHandler } from './core/openapi';
 export type {
-  FilterOperator,
-  FilterConfig,
-  FilterCondition,
-  SortDirection,
-  SortSpec,
-  ListOptions,
-  ListFilters,
-  PaginatedResult,
-  Model,
-  MetaInput,
-  IdStrategy,
-  SoftDeleteConfig,
-  NormalizedSoftDeleteConfig,
-  TenantIdSource,
-  MultiTenantConfig,
-  NormalizedMultiTenantConfig,
-  RelationType,
-  RelationConfig,
-  RelationsConfig,
-  IncludeOptions,
-  CascadeAction,
-  CascadeConfig,
-  NestedWriteConfig,
-  NestedWritesConfig,
-  NestedCreateOneInput,
-  NestedCreateManyInput,
-  NestedUpdateInput,
-  NestedWriteResult,
-  ComputedFieldFn,
-  ComputedFieldConfig,
-  ComputedFieldsConfig,
-  ComputedFieldReturns,
-  AuditAction,
-  AuditFieldChange,
-  AuditLogEntry,
-  AuditConfig,
-  NormalizedAuditConfig,
-  VersionHistoryEntry,
-  VersioningConfig,
-  NormalizedVersioningConfig,
-  AggregateOperation,
-  AggregateField,
-  AggregateOptions,
-  AggregateResult,
-  AggregateConfig,
-  HookMode,
-  HookFn,
-  HookConfig,
-  HookContext,
-  AfterUpdateHook,
-  AfterDeleteHook,
-  ResponseEnvelope,
-  ResponseEnvelopeInfo,
-  StructuredError,
-  ApiErrorCode,
-  ValidationIssue,
-  SchemaResolveContext,
-  ModelPolicies,
-  PolicyContext,
-  OpenAPIRouteSchema,
-  RouteOptions,
-  ValidatedData,
-  SuccessResponse,
-  ErrorResponse,
-  HandleArgs,
-  InferModel,
-  InferModelRow,
-  InferMeta,
-  InferSchema,
-  SchemaKeys,
-  RelationNamesOf,
-  FieldsOf,
-  ModelTable,
-  PartialBy,
-  RequiredBy,
-  // Search types
-  SearchFieldConfig,
-  SearchConfig,
-  SearchMode,
-  SearchResultItem,
-  SearchOptions,
-  SearchResult,
-} from './core/types';
-
-// Logger exports
-export { setLogger, getLogger } from './core/logger';
-export type { Logger } from './core/logger';
-
-// ETag exports
-export { generateETag, matchesIfNoneMatch, matchesIfMatch } from './utils/etag';
-
-// Endpoint exports
-export { CreateEndpoint } from './endpoints/create';
-export { ReadEndpoint } from './endpoints/read';
-export { UpdateEndpoint } from './endpoints/update';
-export { DeleteEndpoint } from './endpoints/delete';
-export type { CascadeResult } from './endpoints/delete';
-export { ListEndpoint } from './endpoints/list';
-export { CloneEndpoint } from './endpoints/clone';
-export { createSubscribeHandler } from './endpoints/subscribe';
-export type { SubscribeEndpointConfig } from './endpoints/subscribe';
-export { RestoreEndpoint } from './endpoints/restore';
-export { UpsertEndpoint } from './endpoints/upsert';
-export type { UpsertResult } from './endpoints/upsert';
-export { BatchCreateEndpoint } from './endpoints/batch-create';
-export { BatchUpdateEndpoint } from './endpoints/batch-update';
-export type { BatchUpdateItem, BatchUpdateResult } from './endpoints/batch-update';
-export { BatchDeleteEndpoint } from './endpoints/batch-delete';
-export type { BatchDeleteResult } from './endpoints/batch-delete';
-export { BatchRestoreEndpoint } from './endpoints/batch-restore';
-export type { BatchRestoreResult } from './endpoints/batch-restore';
-export { BatchUpsertEndpoint } from './endpoints/batch-upsert';
-export type { BatchUpsertItemResult, BatchUpsertResult } from './endpoints/batch-upsert';
-export { BulkPatchEndpoint } from './endpoints/bulk-patch';
-export type { BulkPatchResult } from './endpoints/bulk-patch';
-export {
-  VersionHistoryEndpoint,
-  VersionReadEndpoint,
-  VersionCompareEndpoint,
-  VersionRollbackEndpoint,
-} from './endpoints/version-history';
-export { AggregateEndpoint, computeAggregations } from './endpoints/aggregate';
-export { SearchEndpoint, searchInMemory } from './endpoints/search';
-export { ExportEndpoint } from './endpoints/export';
-export type {
-  ExportFormat,
-  ExportOptions,
-  ExportResult,
-} from './endpoints/export';
-export { ImportEndpoint } from './endpoints/import';
-export type {
-  ImportMode,
-  ImportRowStatus,
-  ImportRowResult,
-  ImportSummary,
-  ImportResult,
-  ImportOptions,
-} from './endpoints/import';
-export {
-  tokenize,
-  tokenizeQuery,
-  termFrequency,
-  calculateScore,
-  generateHighlights,
-  parseSearchFields,
-  buildSearchConfig,
-} from './endpoints/search-utils';
-export {
-  parseFilterValue,
-  parseListFilters,
-  getSchemaFields,
-  parseFieldSelection,
-  applyFieldSelection,
-  applyFieldSelectionToArray,
-} from './endpoints/types';
-export type {
-  ListFilterParseOptions,
-  SingleEndpointConfig,
-  UpdateEndpointConfig,
-  ModelObject,
-  FieldSelectionConfig,
-  FieldSelection,
-} from './endpoints/types';
-
-// Utility exports
-export { registerCrud, registerCrudResources, contentJson } from './core/register';
-export type {
+  CrudEndpointName,
   CrudEndpoints,
   EndpointClass,
-  HonoOpenAPIApp,
-  CrudEndpointName,
   EndpointMiddlewares,
   EnvelopeKindOf,
+  HonoOpenAPIApp,
   RegisterCrudOptions,
 } from './core/register';
-
+// Utility exports
+export { contentJson, registerCrud, registerCrudResources } from './core/register';
+// Core exports
 // Typed RPC client (`hc<typeof app>`) support
-export { defineRouteSchema } from './core/route';
+export { defineRouteSchema, isRouteClass, OpenAPIRoute } from './core/route';
 export type {
   CrudCreateInput,
   CrudDeleteResult,
@@ -302,62 +120,233 @@ export type {
   ToHonoPath,
   UntypedRouteResponse,
 } from './core/rpc-types';
-
-// CSV utility exports
-export {
-  escapeCsvValue,
-  generateCsv,
-  createCsvStream,
-  parseCsv,
-  validateCsvHeaders,
-  inferCsvContentType,
-  jsonToCsv,
-  csvToJson,
-} from './utils/csv';
+export { applyUpsertRestore, getSoftDeleteConfig } from './core/soft-delete';
 export type {
-  CsvGenerateOptions,
-  CsvParseOptions,
-  CsvParseResult,
-  CsvParseError,
-  CsvValidationResult,
-} from './utils/csv';
-
-// Error utility exports
+  AfterDeleteHook,
+  AfterUpdateHook,
+  AggregateConfig,
+  AggregateField,
+  AggregateOperation,
+  AggregateOptions,
+  AggregateResult,
+  ApiErrorCode,
+  AuditAction,
+  AuditConfig,
+  AuditFieldChange,
+  AuditLogEntry,
+  CascadeAction,
+  CascadeConfig,
+  ComputedFieldConfig,
+  ComputedFieldFn,
+  ComputedFieldReturns,
+  ComputedFieldsConfig,
+  ErrorResponse,
+  FieldsOf,
+  FilterCondition,
+  FilterConfig,
+  FilterOperator,
+  HandleArgs,
+  HookConfig,
+  HookContext,
+  HookFn,
+  HookMode,
+  IdStrategy,
+  IncludeOptions,
+  InferMeta,
+  InferModel,
+  InferModelRow,
+  InferSchema,
+  ListFilters,
+  ListOptions,
+  MetaInput,
+  Model,
+  ModelPolicies,
+  ModelTable,
+  MultiTenantConfig,
+  NestedCreateManyInput,
+  NestedCreateOneInput,
+  NestedUpdateInput,
+  NestedWriteConfig,
+  NestedWriteResult,
+  NestedWritesConfig,
+  NormalizedAuditConfig,
+  NormalizedMultiTenantConfig,
+  NormalizedSoftDeleteConfig,
+  NormalizedVersioningConfig,
+  OpenAPIRouteSchema,
+  PaginatedResult,
+  PartialBy,
+  PolicyContext,
+  RelationConfig,
+  RelationNamesOf,
+  RelationsConfig,
+  RelationType,
+  RequiredBy,
+  ResponseEnvelope,
+  ResponseEnvelopeInfo,
+  RouteOptions,
+  SchemaKeys,
+  SchemaResolveContext,
+  SearchConfig,
+  // Search types
+  SearchFieldConfig,
+  SearchMode,
+  SearchOptions,
+  SearchResult,
+  SearchResultItem,
+  SoftDeleteConfig,
+  SortDirection,
+  SortSpec,
+  StructuredError,
+  SuccessResponse,
+  TenantIdSource,
+  ValidatedData,
+  ValidationIssue,
+  VersionHistoryEntry,
+  VersioningConfig,
+} from './core/types';
 export {
-  toError,
-  wrapError,
-  getErrorMessage,
-} from './utils/error-coerce';
-
-// Context helper exports — generic accessors from utils/context. The
-// auth-flavored accessor family (getUser, hasRole, …) lives on 'hono-crud/auth'.
+  AGGREGATE_OPERATIONS,
+  assertNever,
+  defineMeta,
+  defineModel,
+  errorEnvelopeSchema,
+  FILTER_OPERATORS,
+  isFilterOperator,
+  RESPONSE_ENVELOPE_CONTEXT_KEY,
+  SEARCH_MODES,
+  SORT_DIRECTIONS,
+  structuredErrorSchema,
+  successEnvelopeSchema,
+  validationIssueSchema,
+} from './core/types';
+export { AggregateEndpoint, computeAggregations } from './endpoints/aggregate';
+export { BatchCreateEndpoint } from './endpoints/batch-create';
+export type { BatchDeleteResult } from './endpoints/batch-delete';
+export { BatchDeleteEndpoint } from './endpoints/batch-delete';
+export type { BatchRestoreResult } from './endpoints/batch-restore';
+export { BatchRestoreEndpoint } from './endpoints/batch-restore';
+export type { BatchUpdateItem, BatchUpdateResult } from './endpoints/batch-update';
+export { BatchUpdateEndpoint } from './endpoints/batch-update';
+export type { BatchUpsertItemResult, BatchUpsertResult } from './endpoints/batch-upsert';
+export { BatchUpsertEndpoint } from './endpoints/batch-upsert';
+export type { BulkPatchResult } from './endpoints/bulk-patch';
+export { BulkPatchEndpoint } from './endpoints/bulk-patch';
+export { CloneEndpoint } from './endpoints/clone';
+// Endpoint exports
+export { CreateEndpoint } from './endpoints/create';
+export type { CascadeResult } from './endpoints/delete';
+export { DeleteEndpoint } from './endpoints/delete';
+export type {
+  ExportFormat,
+  ExportOptions,
+  ExportResult,
+} from './endpoints/export';
+export { ExportEndpoint } from './endpoints/export';
+export type {
+  ImportMode,
+  ImportOptions,
+  ImportResult,
+  ImportRowResult,
+  ImportRowStatus,
+  ImportSummary,
+} from './endpoints/import';
+export { ImportEndpoint } from './endpoints/import';
+export { ListEndpoint } from './endpoints/list';
+export { ReadEndpoint } from './endpoints/read';
 export {
-  getContextVar,
-  setContextVar,
-  getTenantId,
-  getRequestId,
-  generateRequestId,
-} from './utils/context';
+  errorResponseSchema,
+  errorResponses,
+  errorResponseZodSchema,
+  mergeRouteSchema,
+} from './endpoints/responses';
+export { RestoreEndpoint } from './endpoints/restore';
+export { SearchEndpoint, searchInMemory } from './endpoints/search';
+export {
+  buildSearchConfig,
+  calculateScore,
+  generateHighlights,
+  parseSearchFields,
+  parseSearchMode,
+  termFrequency,
+  tokenize,
+  tokenizeQuery,
+} from './endpoints/search-utils';
+export type { SubscribeEndpointConfig } from './endpoints/subscribe';
+export { createSubscribeHandler } from './endpoints/subscribe';
+export type {
+  FieldSelection,
+  FieldSelectionConfig,
+  ListFilterParseOptions,
+  ModelObject,
+  SingleEndpointConfig,
+  UpdateEndpointConfig,
+} from './endpoints/types';
+export {
+  applyFieldSelection,
+  applyFieldSelectionToArray,
+  getSchemaFields,
+  parseFieldSelection,
+  parseFilterValue,
+  parseListFilters,
+} from './endpoints/types';
+export { UpdateEndpoint } from './endpoints/update';
+export type { UpsertResult } from './endpoints/upsert';
+export { UpsertEndpoint } from './endpoints/upsert';
+export {
+  VersionCompareEndpoint,
+  VersionHistoryEndpoint,
+  VersionReadEndpoint,
+  VersionRollbackEndpoint,
+} from './endpoints/version-history';
+export type {
+  PerTenantOpenApiCache,
+  PerTenantOpenApiOptions,
+} from './openapi/lazy';
+export { buildPerTenantOpenApi, wrapCacheStorageForOpenApi } from './openapi/lazy';
+export type { OpenApiPathItem, ToOpenApiPathsOptions } from './openapi/paths';
+export { toOpenApiPaths } from './openapi/paths';
+export type { InferZodSchema } from './openapi/utils';
 
 // OpenAPI utilities
 export {
+  createValidationHook,
   jsonContent,
   jsonContentRequired,
   openApiValidationHook,
-  createValidationHook,
 } from './openapi/utils';
-export type { InferZodSchema } from './openapi/utils';
+// Context helper exports — generic accessors from utils/context. The
+// auth-flavored accessor family (getUser, hasRole, …) lives on 'hono-crud/auth'.
 export {
-  errorResponseZodSchema,
-  errorResponseSchema,
-  errorResponses,
-  mergeRouteSchema,
-} from './endpoints/responses';
-
-// Context-var key registry (single source of truth for context-var keys)
-export { CONTEXT_KEYS } from './core/context-keys';
-export type { ContextKey } from './core/context-keys';
-
-// Config-Based API. The endpoint-config TYPES live canonically on
-// 'hono-crud/config'; only the function is part of the CRUD core.
-export { defineEndpoints } from './config/index';
+  generateRequestId,
+  getContextVar,
+  getRequestId,
+  getTenantId,
+  setContextVar,
+} from './utils/context';
+export type {
+  CsvGenerateOptions,
+  CsvParseError,
+  CsvParseOptions,
+  CsvParseResult,
+  CsvValidationResult,
+} from './utils/csv';
+// CSV utility exports
+export {
+  createCsvStream,
+  csvToJson,
+  escapeCsvValue,
+  generateCsv,
+  inferCsvContentType,
+  jsonToCsv,
+  parseCsv,
+  validateCsvHeaders,
+} from './utils/csv';
+// Error utility exports
+export {
+  getErrorMessage,
+  toError,
+  wrapError,
+} from './utils/error-coerce';
+// ETag exports
+export { generateETag, matchesIfMatch, matchesIfNoneMatch } from './utils/etag';

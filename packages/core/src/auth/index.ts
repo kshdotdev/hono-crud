@@ -3,101 +3,98 @@
 // ============================================================================
 
 export type {
+  APIKeyConfig,
+  // API Key types
+  APIKeyEntry,
+  APIKeyLookupResult,
+  AuthConfig,
+  AuthEnv,
+  // Guard types
+  AuthorizationCheck,
+  AuthType,
   // User types
   AuthUser,
-  AuthType,
-  AuthEnv,
+  // Endpoint types
+  EndpointAuthConfig,
+  Guard,
   // JWT types
   JWTAlgorithm,
   JWTClaims,
   JWTConfig,
-  ValidatedJWTClaims,
-  // API Key types
-  APIKeyEntry,
-  APIKeyLookupResult,
-  APIKeyConfig,
+  OwnershipExtractor,
   // Auth config types
   PathPattern,
-  AuthConfig,
-  // Guard types
-  AuthorizationCheck,
-  OwnershipExtractor,
-  Guard,
-  // Endpoint types
-  EndpointAuthConfig,
+  ValidatedJWTClaims,
 } from './types';
 
 export {
+  // Supported signing algorithms (single source for the JWTAlgorithm union)
+  JWT_ALGORITHMS,
   // JWT claims validation
   JWTClaimsSchema,
   parseJWTClaims,
   safeParseJWTClaims,
-  // Supported signing algorithms (single source for the JWTAlgorithm union)
-  JWT_ALGORITHMS,
 } from './types';
 
 // ============================================================================
 // Middleware Exports
 // ============================================================================
 
-// JWT middleware
-export { createJWTMiddleware, verifyJWT, decodeJWT } from './middleware/jwt';
-
 // API Key middleware
 export {
   createAPIKeyMiddleware,
-  validateAPIKey,
   defaultHashAPIKey,
+  validateAPIKey,
 } from './middleware/api-key';
-
-// Session middleware (external auth libraries: better-auth, Lucia, ...)
-export { createSessionAuthMiddleware } from './middleware/session';
-export type { SessionAuthConfig } from './middleware/session';
-
 // Combined middleware
 export {
   createAuthMiddleware,
   optionalAuth,
   requireAuthentication,
 } from './middleware/combined';
+// JWT middleware
+export { createJWTMiddleware, decodeJWT, verifyJWT } from './middleware/jwt';
+export type { SessionAuthConfig } from './middleware/session';
+// Session middleware (external auth libraries: better-auth, Lucia, ...)
+export { createSessionAuthMiddleware } from './middleware/session';
 
 // ============================================================================
 // Guard Exports
 // ============================================================================
 
 export {
-  // Role guards
-  requireRoles,
-  requireAllRoles,
-  // Permission guards
-  requirePermissions,
-  requireAnyPermission,
-  // Custom guards
-  requireAuth,
-  requireOwnership,
-  requireOwnershipOrRole,
   // Guard composition
   allOf,
+  allowAll,
   anyOf,
   // Utility guards
   denyAll,
-  allowAll,
-  requireAuthenticated,
-  // Policy guard (row-level / field-level — Model.policies)
-  requirePolicy,
   POLICIES_CONTEXT_KEY,
+  requireAllRoles,
+  requireAnyPermission,
   // Approval guard (Human-in-the-Loop deferred execution)
   requireApproval,
+  // Custom guards
+  requireAuth,
+  requireAuthenticated,
+  requireOwnership,
+  requireOwnershipOrRole,
+  // Permission guards
+  requirePermissions,
+  // Policy guard (row-level / field-level — Model.policies)
+  requirePolicy,
+  // Role guards
+  requireRoles,
 } from './guards';
 
 // Approval storage (set/get/getRequired/resolve quartet + registry)
 export {
-  MemoryApprovalStorage,
   approvalStorageRegistry,
-  setApprovalStorage,
   getApprovalStorage,
   getApprovalStorageRequired,
+  MemoryApprovalStorage,
   resolveApprovalStorage,
+  setApprovalStorage,
 } from './storage/approval-memory';
 export { parseIso8601Duration } from './utils/duration';
 
@@ -105,17 +102,17 @@ export { parseIso8601Duration } from './utils/duration';
 // Approval Type Exports
 // ============================================================================
 
-// Runtime validator for PendingAction rows read from durable backends —
-// its own JSDoc directs storage-adapter authors to parse with it, so it
-// ships alongside the derived type.
-export { PendingActionSchema } from './types';
 export type {
+  ActionSource,
   ApprovalConfig,
   ApprovalStorage,
   PendingAction,
   PendingActionStatus,
-  ActionSource,
 } from './types';
+// Runtime validator for PendingAction rows read from durable backends —
+// its own JSDoc directs storage-adapter authors to parse with it, so it
+// ships alongside the derived type.
+export { PendingActionSchema } from './types';
 
 // ============================================================================
 // Context Accessor Exports
@@ -139,8 +136,8 @@ export {
 // Endpoint Exports
 // ============================================================================
 
-export { AuthenticatedEndpoint, withAuth } from './endpoint';
 export type { AuthEndpointMethods } from './endpoint';
+export { AuthenticatedEndpoint, withAuth } from './endpoint';
 
 // ============================================================================
 // Storage Exports
@@ -148,21 +145,20 @@ export type { AuthEndpointMethods } from './endpoint';
 
 export { hashAPIKey } from './hash';
 export {
-  MemoryAPIKeyStorage,
-  generateAPIKey,
-  isValidAPIKeyFormat,
   apiKeyStorageRegistry,
-  setAPIKeyStorage,
+  generateAPIKey,
   getAPIKeyStorage,
   getAPIKeyStorageRequired,
+  isValidAPIKeyFormat,
+  MemoryAPIKeyStorage,
   resolveAPIKeyStorage,
+  setAPIKeyStorage,
 } from './storage/memory';
 
 // ============================================================================
 // Validator Exports
 // ============================================================================
 
-export { validateJWTClaims } from './validators/jwt-claims';
-export type { JWTClaimsValidationOptions } from './validators/jwt-claims';
-
 export { validateAPIKeyEntry } from './validators/api-key';
+export type { JWTClaimsValidationOptions } from './validators/jwt-claims';
+export { validateJWTClaims } from './validators/jwt-claims';

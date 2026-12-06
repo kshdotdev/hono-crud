@@ -12,9 +12,9 @@ import type { PathPattern, RateLimitStorage } from 'hono-crud/internal';
  */
 export type {
   FixedWindowEntry,
-  SlidingWindowEntry,
   RateLimitEntry,
   RateLimitStorage,
+  SlidingWindowEntry,
 } from 'hono-crud/internal';
 
 // ============================================================================
