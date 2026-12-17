@@ -14,6 +14,7 @@ import type {
 import { SORT_DIRECTIONS } from '../core/types';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
+import { coerceFilterValue } from './types';
 
 /**
  * Default aggregate configuration.
@@ -87,18 +88,26 @@ export abstract class AggregateEndpoint<
   protected maxGroupByFields = 5;
 
   /**
-   * Fields that can be used for filtering.
-   * Empty array means all fields are allowed.
+   * Fields clients may filter by (`?field=value`, equality only). Empty means
+   * every model field except encrypted ones and the tenant field. Other query
+   * keys are ignored, and values are converted and checked against the field
+   * type exactly like list filters (a value outside an enum is 400).
    */
   protected filterFields: string[] = [];
 
   /**
-   * Get the soft delete configuration for this model.
+   * `filterFields`, or the default set when it is empty. The default drops
+   * fields a filter can never usefully match: encrypted fields (ciphertext
+   * with a fresh IV never equals the value) and the tenant field (the tenant
+   * scope overwrites it).
    */
-
-  /**
-   * Check if soft delete is enabled for this model.
-   */
+  protected getFilterableFields(): string[] {
+    if (this.filterFields.length > 0) return this.filterFields;
+    const excluded = new Set<string>(this._meta.model.fieldEncryption?.fields);
+    const tenant = this.getMultiTenantConfig();
+    if (tenant.enabled) excluded.add(tenant.field);
+    return Object.keys(this.getModelSchema().shape).filter((field) => !excluded.has(field));
+  }
 
   /**
    * Get normalized aggregate configuration with defaults.
@@ -138,6 +147,11 @@ export abstract class AggregateEndpoint<
     if (softDeleteConfig.enabled && softDeleteConfig.allowQueryDeleted) {
       shape[softDeleteConfig.queryParam] = z.enum(['true', 'false']).optional();
     }
+
+    // Reserved params win over a model field of the same name (the parser
+    // consumes them before filters are collected).
+    const filterFields = this.getFilterableFields().filter((field) => !Object.hasOwn(shape, field));
+    this.addFilterParams(shape, filterFields);
 
     return z.object(shape).passthrough() as unknown as ZodObject<ZodRawShape>;
   }
@@ -185,10 +199,31 @@ export abstract class AggregateEndpoint<
   protected async getAggregateOptions(): Promise<AggregateOptions> {
     const { query } = await this.getValidatedData();
     const softDeleteConfig = this.getSoftDeleteConfig();
-    return parseAggregateQuery(query || {}, {
+    const options = parseAggregateQuery(query || {}, {
       softDeleteQueryParam: softDeleteConfig.queryParam,
       allowQueryDeleted: softDeleteConfig.enabled && softDeleteConfig.allowQueryDeleted,
     });
+    options.filters = this.toAllowedFilters(options.filters);
+    return options;
+  }
+
+  /**
+   * Keep only filterable fields and convert each value by the field's type.
+   * The parser hands over every unreserved query key, and the adapter would
+   * look any other key (`?page=1`, a typo) up as a column.
+   */
+  private toAllowedFilters(
+    filters: Record<string, unknown> | undefined,
+  ): Record<string, unknown> | undefined {
+    if (!filters) return undefined;
+    const allowed = this.getFilterableFields();
+    const modelShape: Record<string, unknown> = this.getModelSchema().shape;
+    const kept: Record<string, unknown> = {};
+    for (const [field, raw] of Object.entries(filters)) {
+      if (!allowed.includes(field)) continue;
+      kept[field] = { eq: coerceFilterValue('eq', String(raw), field, modelShape[field]) };
+    }
+    return Object.keys(kept).length > 0 ? kept : undefined;
   }
 
   /**

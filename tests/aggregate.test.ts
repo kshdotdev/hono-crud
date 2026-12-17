@@ -10,6 +10,7 @@ import {
   parseAggregateQuery,
   registerCrud,
 } from 'hono-crud';
+import { StaticKeyProvider } from 'hono-crud/encryption';
 /**
  * Tests for aggregation functionality.
  */
@@ -573,6 +574,77 @@ describe('Aggregations', () => {
       expect(
         (await aggregate('/products/aggregate?count=*&withDeleted=true')).body.result.values?.count,
       ).toBe(8);
+    });
+
+    it('only filters by filterFields when they are set', async () => {
+      class CategoryOnlyAggregate extends MemoryAggregateEndpoint {
+        _meta = { model: ProductModel };
+        filterFields = ['category'];
+      }
+      const scoped = fromHono(new OpenAPIHono());
+      scoped.onError(createErrorHandler());
+      registerCrud(scoped, '/products', { aggregate: CategoryOnlyAggregate });
+
+      const response = await scoped.request(
+        '/products/aggregate?count=*&category=furniture&isActive=false',
+      );
+      const body = (await response.json()) as { result: { values: { count: number } } };
+      // isActive is not filterable here, so only category applies: 3 furniture rows.
+      expect(body.result.values.count).toBe(3);
+    });
+
+    it('leaves encrypted and tenant fields out of the default filter params', () => {
+      const SecretSchema = z.object({
+        id: z.uuid(),
+        name: z.string(),
+        ssn: z.string(),
+        tenantId: z.string(),
+      });
+      const SecretModel = defineModel({
+        tableName: 'secrets',
+        schema: SecretSchema,
+        primaryKeys: ['id'],
+        fieldEncryption: {
+          fields: ['ssn'],
+          keyProvider: new StaticKeyProvider('tKxYshdHC+/f7GSqpsQg7bGzSC6RpJ/E9TSmq0jB6TQ=', 'k'),
+        },
+        multiTenant: { field: 'tenantId' },
+      });
+      class SecretAggregate extends MemoryAggregateEndpoint {
+        _meta = { model: SecretModel };
+      }
+      class ExplicitSecretAggregate extends MemoryAggregateEndpoint {
+        _meta = { model: SecretModel };
+        filterFields = ['ssn', 'tenantId'];
+      }
+      const docApp = fromHono(new OpenAPIHono());
+      registerCrud(docApp, '/secrets', { aggregate: SecretAggregate });
+      registerCrud(docApp, '/explicit-secrets', { aggregate: ExplicitSecretAggregate });
+      const doc = docApp.getOpenAPIDocument({
+        openapi: '3.0.0',
+        info: { title: 't', version: '1' },
+      });
+      const paramNames = (path: string) =>
+        (doc.paths[path]?.get?.parameters as { name: string }[] | undefined)?.map((p) => p.name);
+
+      expect(paramNames('/secrets/aggregate')).toContain('name');
+      expect(paramNames('/secrets/aggregate')).not.toContain('ssn');
+      expect(paramNames('/secrets/aggregate')).not.toContain('tenantId');
+      expect(paramNames('/explicit-secrets/aggregate')).toEqual(
+        expect.arrayContaining(['ssn', 'tenantId']),
+      );
+    });
+
+    it('filters a date field by equality instead of matching every row', async () => {
+      const deletedAt = new Date('2026-01-02T03:04:05.000Z');
+      const store = getStore<Record<string, unknown>>('products');
+      store.set('8', { ...(store.get('8') as Record<string, unknown>), deletedAt });
+
+      const { status, body } = await aggregate(
+        `/products/aggregate?count=*&withDeleted=true&deletedAt=${deletedAt.toISOString()}`,
+      );
+      expect(status).toBe(200);
+      expect(body.result.values?.count).toBe(1);
     });
 
     it('ignores ?withDeleted when the model disallows querying deleted rows', async () => {
