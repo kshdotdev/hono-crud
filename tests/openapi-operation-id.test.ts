@@ -97,7 +97,7 @@ describe('default operationId', () => {
   });
 
   // @hono/zod-openapi's `route()` writes a private field on the mounted app,
-  // which throws on the `fromHono` proxy; the parent proxy mounts the app behind it.
+  // so a `fromHono` app has to be a real `OpenAPIHono`, not a Proxy around one.
   it('mounts a fromHono app on another fromHono app, routes and document included', async () => {
     const sub = newApp();
     registerCrud(sub, '/comments', { list: commentEndpoints().list });

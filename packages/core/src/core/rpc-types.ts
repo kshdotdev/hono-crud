@@ -4,8 +4,8 @@
  * Hono accumulates a `Schema` generic on the app as routes are registered;
  * `hc<typeof app>` turns that schema into a typed client and
  * `InferRequestType` / `InferResponseType` read the request and response
- * shapes back out of it. Class routes registered through `fromHono`'s proxy
- * and CRUD verbs registered through `registerCrud` do not go through Hono's
+ * shapes back out of it. Class routes registered on a `fromHono` app and
+ * CRUD verbs registered through `registerCrud` do not go through Hono's
  * own `.get(path, handler)` typing, so this module derives the equivalent
  * schema entries for them:
  *
