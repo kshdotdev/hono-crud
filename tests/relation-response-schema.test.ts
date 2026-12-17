@@ -294,6 +294,35 @@ describe('withIncludableRelations OpenAPI emission', () => {
     );
   });
 
+  // A schema `Model.resolveSchema` returns can be a new object on every request,
+  // so the per-schema cache cannot stop `.openapi(id)` pinning a registry entry
+  // per request. Such a row inlines; the model's static schema keeps its $ref.
+  it('inlines a per-request resolveSchema row and keeps the $ref on the static schema', () => {
+    const staticRow = z.object({ id: z.string() }).meta({ id: 'IncludeResolvedRow' });
+    const meta: MetaInput = {
+      model: {
+        tableName: 'include_resolved',
+        schema: staticRow,
+        resolveSchema: () => staticRow,
+        primaryKeys: ['id'],
+        relations: {
+          post: { type: 'belongsTo', model: 'posts', foreignKey: 'postId', schema: PostRow },
+        },
+      },
+    };
+    const perRequest = () =>
+      z.object({ id: z.string(), tenantField: z.string() }).meta({ id: 'IncludeResolvedRow' });
+
+    const inlined = emitItem(withIncludableRelations(perRequest(), meta, ['post']));
+    expect(inlined).not.toHaveProperty('allOf');
+    expect(Object.keys(inlined.properties as Schema)).toEqual(['id', 'tenantField', 'post']);
+
+    expect(emitItem(withIncludableRelations(staticRow, meta, ['post'])).allOf).toEqual([
+      { $ref: '#/components/schemas/IncludeResolvedRow' },
+      expect.objectContaining({ properties: { post: expect.any(Object) } }),
+    ]);
+  });
+
   it('keeps the $ref on a loose row, whose component accepts the relations', () => {
     const row = z.looseObject({ id: z.string() }).meta({ id: 'IncludeLooseRow' });
     const schema = emitItem(withIncludableRelations(row, commentMeta, ['post']));

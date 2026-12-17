@@ -6,6 +6,9 @@ import type { MetaInput, RelationConfig, RelationsConfig } from '../core/types';
  * One result per (item schema, relations, allowed includes). `getSchema()` runs
  * on every request, and each `.openapi(id)` and patched `.extend()` pins a new
  * entry in zod-to-openapi's strong registry, so a fresh schema per call leaks.
+ * This only helps an item schema that is the same object on every call; one
+ * `Model.resolveSchema` builds per request never takes the `.openapi(id)` path
+ * (see {@link extendableBase}).
  */
 type ByIncludes = Map<string, ZodObject<ZodRawShape>>;
 const extended = new WeakMap<ZodObject<ZodRawShape>, WeakMap<RelationsConfig, ByIncludes>>();
@@ -68,7 +71,9 @@ export function withIncludableRelations(
   const result =
     Object.keys(extension).length === 0
       ? itemSchema
-      : extendableBase(itemSchema, extension).extend(extension);
+      : extendableBase(itemSchema, extension, isPerRequestSchema(itemSchema, meta)).extend(
+          extension,
+        );
   byIncludes.set(key, result);
   return result;
 }
@@ -89,9 +94,20 @@ function nullableRelation(schema: ZodObject<ZodRawShape>): z.ZodType {
 }
 
 /**
+ * Whether `itemSchema` came from `Model.resolveSchema` rather than being the
+ * model's static `schema`. A resolver may return a new object on every request,
+ * which the per-schema cache cannot recognise.
+ */
+function isPerRequestSchema(itemSchema: ZodObject<ZodRawShape>, meta: MetaInput): boolean {
+  return meta.model.resolveSchema !== undefined && itemSchema !== meta.model.schema;
+}
+
+/**
  * The item schema to extend: re-named via `.openapi(id)` when its `allOf`
  * emission is sound, otherwise itself (the row inlines, as before #150):
  *   - the row must be named (`.meta({ id })`), or there is no component to reference;
+ *   - the row must not be a per-request `Model.resolveSchema` result: `.openapi(id)`
+ *     pins it in zod-to-openapi's strong registry, one entry per request, forever;
  *   - no relation may share a row field's name: `.extend()` overrides the field,
  *     `allOf` intersects it (`post: string & (Post | null)`), which no row satisfies;
  *   - the row must accept extra fields (no catchall, or an `unknown`/`any` one as
@@ -105,11 +121,13 @@ function nullableRelation(schema: ZodObject<ZodRawShape>): z.ZodType {
 function extendableBase(
   itemSchema: ZodObject<ZodRawShape>,
   extension: Record<string, z.ZodTypeAny>,
+  perRequest: boolean,
 ): ZodObject<ZodRawShape> {
   const id = itemSchema.meta()?.id;
   const catchall = itemSchema.def.catchall?._zod.def.type;
   const composable =
     typeof id === 'string' &&
+    !perRequest &&
     !Object.keys(extension).some((name) => name in itemSchema.shape) &&
     (catchall === undefined || catchall === 'unknown' || catchall === 'any') &&
     typeof itemSchema.openapi === 'function';
