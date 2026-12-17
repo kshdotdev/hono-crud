@@ -19,6 +19,7 @@
  * collecting this file never requires a generated client.
  */
 import {
+  PrismaAggregateEndpoint,
   PrismaBatchCreateEndpoint,
   PrismaBatchDeleteEndpoint,
   PrismaBatchRestoreEndpoint,
@@ -230,6 +231,10 @@ async function setup(): Promise<AdapterContext> {
     prisma = crudClient;
     protected override sortFields = ['age'];
   }
+  class ItemAggregate extends PrismaAggregateEndpoint {
+    _meta = baseMeta;
+    prisma = crudClient;
+  }
   class ItemUpsert extends PrismaUpsertEndpoint {
     _meta = baseMeta;
     prisma = crudClient;
@@ -255,6 +260,12 @@ async function setup(): Promise<AdapterContext> {
     protected override cursorPaginationEnabled = true;
     protected override cursorField = 'id';
     protected override sortFields = ['email'];
+  }
+  // Ceiling below the inherited defaultPerPage (20): the default is capped to it.
+  class CappedItemList extends PrismaListEndpoint {
+    _meta = baseMeta;
+    prisma = crudClient;
+    protected override maxPerPage = 2;
   }
   /** Non-unique cursor field: the primary key must break the `age` ties. */
   class CursorByAgeItemList extends PrismaListEndpoint {
@@ -479,6 +490,7 @@ async function setup(): Promise<AdapterContext> {
     bulkPatch: ItemBulkPatch,
     search: ItemSearch,
     export: ItemExport,
+    aggregate: ItemAggregate,
   });
   registerCrud(app, '/tenant-items', {
     create: TenantCreate,
@@ -500,6 +512,7 @@ async function setup(): Promise<AdapterContext> {
     update: FinalizeUpdate,
   });
   registerCrud(app, '/cursor-items', { create: ItemCreate, list: CursorItemList });
+  registerCrud(app, '/capped-items', { create: ItemCreate, list: CappedItemList });
   registerCrud(app, '/cursor-items-by-age', { create: ItemCreate, list: CursorByAgeItemList });
   registerCrud(app, '/hook-items', { create: HookItemCreate });
   registerCrud(app, '/enc-items', {

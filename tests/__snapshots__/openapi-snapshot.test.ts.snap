@@ -12,7 +12,9 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
           "name": "page",
           "required": false,
           "schema": {
-            "type": "string",
+            "default": 1,
+            "minimum": 1,
+            "type": "integer",
           },
         },
         {
@@ -20,7 +22,10 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
           "name": "per_page",
           "required": false,
           "schema": {
-            "type": "string",
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer",
           },
         },
         {
@@ -529,10 +534,7 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
           "name": "limit",
           "required": false,
           "schema": {
-            "type": [
-              "number",
-              "null",
-            ],
+            "type": "string",
           },
         },
         {
@@ -540,21 +542,76 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
           "name": "offset",
           "required": false,
           "schema": {
-            "type": [
-              "number",
-              "null",
-            ],
+            "type": "string",
           },
         },
         {
           "in": "query",
-          "name": "withDeleted",
+          "name": "id",
           "required": false,
           "schema": {
-            "type": [
-              "boolean",
-              "null",
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "title",
+          "required": false,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "slug",
+          "required": false,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "body",
+          "required": false,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "status",
+          "required": false,
+          "schema": {
+            "enum": [
+              "draft",
+              "published",
+              "archived",
             ],
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "views",
+          "required": false,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "authorEmail",
+          "required": false,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "published",
+          "required": false,
+          "schema": {
+            "type": "string",
           },
         },
       ],
@@ -671,22 +728,6 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
     "get": {
       "operationId": "exportArticles",
       "parameters": [
-        {
-          "in": "query",
-          "name": "page",
-          "required": false,
-          "schema": {
-            "type": "string",
-          },
-        },
-        {
-          "in": "query",
-          "name": "per_page",
-          "required": false,
-          "schema": {
-            "type": "string",
-          },
-        },
         {
           "description": "Export format",
           "in": "query",
@@ -1247,7 +1288,9 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
           "name": "page",
           "required": false,
           "schema": {
-            "type": "string",
+            "default": 1,
+            "minimum": 1,
+            "type": "integer",
           },
         },
         {
@@ -1255,7 +1298,10 @@ exports[`OpenAPI output snapshot > toOpenApiPaths output is stable (byte-for-byt
           "name": "per_page",
           "required": false,
           "schema": {
-            "type": "string",
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer",
           },
         },
       ],

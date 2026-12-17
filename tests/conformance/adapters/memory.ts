@@ -252,6 +252,9 @@ class ItemExport extends MemoryExportEndpoint {
   _meta = baseMeta;
   protected override sortFields = ['age'];
 }
+class ItemAggregate extends MemoryAggregateEndpoint {
+  _meta = baseMeta;
+}
 class ItemUpsert extends MemoryUpsertEndpoint {
   _meta = baseMeta;
   protected override upsertKeys = ['email'];
@@ -272,6 +275,11 @@ class CursorItemList extends MemoryListEndpoint {
   protected override cursorPaginationEnabled = true;
   protected override cursorField = 'id';
   protected override sortFields = ['email'];
+}
+// Ceiling below the inherited defaultPerPage (20): the default is capped to it.
+class CappedItemList extends MemoryListEndpoint {
+  _meta = baseMeta;
+  protected override maxPerPage = 2;
 }
 /** Non-unique cursor field: the primary key must break the `age` ties. */
 class CursorByAgeItemList extends MemoryListEndpoint {
@@ -557,6 +565,7 @@ async function setup(): Promise<AdapterContext> {
     bulkPatch: ItemBulkPatch,
     search: ItemSearch,
     export: ItemExport,
+    aggregate: ItemAggregate,
   });
   registerCrud(app, '/tenant-items', {
     create: TenantCreate,
@@ -589,6 +598,7 @@ async function setup(): Promise<AdapterContext> {
     versionRollback: FinalizeVersionRollback,
   });
   registerCrud(app, '/cursor-items', { create: ItemCreate, list: CursorItemList });
+  registerCrud(app, '/capped-items', { create: ItemCreate, list: CappedItemList });
   registerCrud(app, '/cursor-items-by-age', { create: ItemCreate, list: CursorByAgeItemList });
   registerCrud(app, '/hook-items', { create: HookItemCreate });
   registerCrud(app, '/enc-items', {

@@ -85,7 +85,7 @@ export { getRegisteredCrudResources, recordCrudResource } from './core/resource-
 // Endpoint primitives (the classes adapters extend) + their result types
 // ============================================================================
 
-export { AggregateEndpoint, computeAggregations } from './endpoints/aggregate';
+export { AggregateEndpoint, computeAggregations, orderAndPageGroups } from './endpoints/aggregate';
 export { BatchCreateEndpoint } from './endpoints/batch-create';
 export type { BatchDeleteResult } from './endpoints/batch-delete';
 export { BatchDeleteEndpoint } from './endpoints/batch-delete';
