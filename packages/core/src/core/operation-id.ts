@@ -172,6 +172,11 @@ const isParam = (segment: string): boolean => segment.startsWith(':') || /^\{.+\
 /**
  * The default `operationId` for a `registerCrud` slot, or `undefined` when
  * neither the base path nor the table name yields a resource phrase.
+ *
+ * A static segment with no ASCII letter or digit (`/商品`) has no word to give.
+ * As the resource segment (the last static one) it takes the table name
+ * instead, so `/api/商品` and `/api/用户` don't both become `listApi`;
+ * anywhere else it adds nothing.
  */
 export function defaultOperationId(
   operation: CrudEndpointName,
@@ -195,7 +200,8 @@ export function defaultOperationId(
   } else {
     segments.forEach((segment, i) => {
       if (isParam(segment)) return;
-      const word = pascal(segment);
+      const word = pascal(segment) || (i === lastStatic && tableName ? pascal(tableName) : '');
+      if (!word) return;
       const followedByParam = i + 1 < segments.length && isParam(segments[i + 1]);
       const singular = i === lastStatic ? form === 'one' : followedByParam;
       words.push(singular ? singularize(word) : word);

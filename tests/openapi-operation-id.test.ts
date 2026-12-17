@@ -91,9 +91,20 @@ describe('default operationId', () => {
   it('keeps the id stable when the app is mounted under a prefix', () => {
     const sub = newApp();
     registerCrud(sub, '/comments', { list: commentEndpoints().list });
-    const root = new OpenAPIHono();
+    const root = newApp();
     root.route('/api', sub);
     expect(operationIds(root)).toEqual({ 'GET /api/comments': 'listComments' });
+  });
+
+  // @hono/zod-openapi's `route()` writes a private field on the mounted app,
+  // which throws on the `fromHono` proxy; the parent proxy mounts the app behind it.
+  it('mounts a fromHono app on another fromHono app, routes and document included', async () => {
+    const sub = newApp();
+    registerCrud(sub, '/comments', { list: commentEndpoints().list });
+    const root = newApp();
+    expect(root.route('/api', sub)).toBe(root);
+    expect((await root.request('/api/comments')).status).toBe(200);
+    expect(Object.keys(operationIds(root))).toEqual(['GET /api/comments']);
   });
 
   it('lets an explicit schema.operationId win', () => {
@@ -350,6 +361,16 @@ describe('defaultOperationId naming rules', () => {
     expect(defaultOperationId('list', '/orgs/:orgId{[0-9]+}/projects/:projectId/tasks')).toBe(
       'listOrgProjectTasks',
     );
+  });
+
+  it('names a resource segment with no ASCII letter or digit from the table', () => {
+    expect(defaultOperationId('list', '/商品', 'products')).toBe('listProducts');
+    expect(defaultOperationId('read', '/api/商品', 'products')).toBe('getApiProduct');
+    // Two such resources under one prefix stay distinct.
+    expect(defaultOperationId('list', '/api/用户', 'users')).toBe('listApiUsers');
+    // A parent segment like that adds nothing; the resource still names itself.
+    expect(defaultOperationId('list', '/商品/:productId/reviews', 'reviews')).toBe('listReviews');
+    expect(defaultOperationId('list', '/商品')).toBeUndefined();
   });
 
   it('falls back to the table name when the base path has no static segment', () => {
