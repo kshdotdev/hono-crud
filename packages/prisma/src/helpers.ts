@@ -252,11 +252,13 @@ export function buildPrismaWhere(filters: FilterCondition[]): Record<string, unk
  * Set the "exclude soft-deleted rows" predicate (`where[field] = null`) when
  * soft-delete is enabled. Mutates `where` in place. Centralizes the per-verb
  * exclude-deleted guard shared by the read/update/delete/find/clone/bulk-patch/
- * aggregate/batch paths so the shaping cannot drift.
+ * batch paths so the shaping cannot drift.
  *
- * Not for: restore endpoints (they match ONLY deleted rows via `{ not: null }`)
- * or the list-path three-way onlyDeleted/withDeleted/default filter (in
- * {@link executePrismaQuery} and the search endpoint's own three-way where).
+ * Not for: restore endpoints (they match ONLY deleted rows via `{ not: null }`),
+ * the list-path three-way onlyDeleted/withDeleted/default filter (in
+ * {@link executePrismaQuery} and the search endpoint's own three-way where), or
+ * aggregate, whose client filters may name the soft-delete field: it ANDs the
+ * exclusion after them instead.
  */
 export function applySoftDeleteExclusion(
   where: Record<string, unknown>,

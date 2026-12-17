@@ -24,6 +24,7 @@ export type HonoCrudEnv = AuthEnv & LoggingEnv & StorageEnv & TenantEnv & ApiVer
 // Config-Based API. The endpoint-config TYPES live canonically on
 // 'hono-crud/config'; only the function is part of the CRUD core.
 export { defineEndpoints } from './config/index';
+export type { AggregateQueryParseOptions } from './core/aggregate';
 export { parseAggregateField, parseAggregateQuery } from './core/aggregate';
 export { applyComputedFields, applyComputedFieldsToArray } from './core/computed-fields';
 export type { ContextKey } from './core/context-keys';

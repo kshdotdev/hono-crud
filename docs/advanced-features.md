@@ -654,7 +654,30 @@ registerCrud(app, '/users', {
 **Query** (one query param per operation: `count`, `sum`, `avg`, `min`, `max`, `countDistinct`):
 ```
 GET /users/aggregate?count=id&avg=age&groupBy=role
+GET /users/aggregate?count=*&groupBy=role&orderBy=count&orderDirection=desc&limit=10&offset=10
+GET /users/aggregate?count=*&withDeleted=true
 ```
+
+`limit` and `offset` page grouped results (`totalGroups` reports the count
+before paging); `limit` must be a positive integer and `offset` a
+non-negative one (`400 VALIDATION_ERROR` otherwise), and a `limit`
+above `maxLimit` (default 1000) is `400 AGGREGATION_ERROR`. On a soft-delete
+model, `?withDeleted=true` (the model's `softDelete.queryParam`) includes
+deleted rows, unless the model sets `allowQueryDeleted: false`.
+
+Other query params filter by equality (`?role=admin`). By default every model
+field is filterable except `fieldEncryption` fields and the multi-tenant field;
+set `filterFields` (or `aggregate: { fields }` with
+`defineEndpoints`) to narrow it. Values are converted and checked against the
+field type like list filters, so `?role=admn` on an enum field is
+`400 VALIDATION_ERROR`, and query keys that aren't filterable fields are
+ignored.
+
+On the Prisma adapter, `count=<field>`, `countDistinct` and `having` are
+computed in memory: the matching rows are read with `findMany` first, because
+the adapter's native `aggregate` / `groupBy` path covers only the row count
+(`count=*`) and `sum` / `avg` / `min` / `max`. Narrow the request with filters,
+or use `count=*`, when the table is large.
 
 ---
 

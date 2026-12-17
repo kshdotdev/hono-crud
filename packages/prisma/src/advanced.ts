@@ -23,6 +23,7 @@ import {
   ImportEndpoint,
   isFilterOperator,
   NotFoundException,
+  orderAndPageGroups,
   SearchEndpoint,
   searchInMemory,
   UpsertEndpoint,
@@ -594,17 +595,6 @@ export abstract class PrismaAggregateEndpoint<
   protected async buildAggregateWhere(options: AggregateOptions): Promise<Record<string, unknown>> {
     const where: Record<string, unknown> = {};
 
-    // Apply soft delete filter
-    const softDeleteConfig = this.getSoftDeleteConfig();
-    if (softDeleteConfig.enabled) {
-      const { query } = await this.getValidatedData();
-      const withDeleted = query?.withDeleted === true || query?.withDeleted === 'true';
-
-      if (!withDeleted) {
-        applySoftDeleteExclusion(where, softDeleteConfig);
-      }
-    }
-
     // Apply filters
     if (options.filters) {
       const conditions: FilterCondition[] = [];
@@ -638,6 +628,15 @@ export abstract class PrismaAggregateEndpoint<
       }
     }
 
+    // Exclude soft-deleted rows as an AND conjunct, after the filters. Set as
+    // `where[field] = null`, a filter on the soft-delete field would overwrite
+    // it and count deleted rows.
+    const softDeleteConfig = this.getSoftDeleteConfig();
+    if (softDeleteConfig.enabled && !options.withDeleted) {
+      const conjuncts: unknown[] = Array.isArray(where.AND) ? where.AND : [];
+      where.AND = [...conjuncts, { [softDeleteConfig.field]: null }];
+    }
+
     return where;
   }
 
@@ -645,9 +644,15 @@ export abstract class PrismaAggregateEndpoint<
     const model = await this.getModel();
     const where = await this.buildAggregateWhere(options);
 
-    // Fall back to in-memory computation if native aggregation is disabled
-    // or if there are HAVING clauses (not supported by Prisma aggregate)
-    if (!this.useNativeAggregation || options.having) {
+    // Fall back to in-memory computation if native aggregation is disabled,
+    // for HAVING clauses (not supported by Prisma aggregate), and for field
+    // counts / countDistinct, which the native mapping reports only as the
+    // row `count` instead of `count<Field>` / `countDistinct<Field>`.
+    const hasFieldCount = options.aggregations.some(
+      (agg) =>
+        agg.operation === 'countDistinct' || (agg.operation === 'count' && agg.field !== '*'),
+    );
+    if (!this.useNativeAggregation || options.having || hasFieldCount) {
       const records = await model.findMany({ where });
       return computeAggregations(records, options);
     }
@@ -860,7 +865,9 @@ export abstract class PrismaAggregateEndpoint<
         count: groups.reduce((sum, g) => sum + ((g.values.count as number) || 0), 0),
       };
 
-      return { values, groups };
+      // Native groupBy returns every group unordered; apply orderBy / limit /
+      // offset exactly as the in-memory path does.
+      return { values, ...orderAndPageGroups(groups, options) };
     } catch {
       // Fall back to in-memory computation if native groupBy fails
       const records = await model.findMany({ where });
