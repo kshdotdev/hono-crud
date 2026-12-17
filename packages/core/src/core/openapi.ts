@@ -84,6 +84,9 @@ export interface RegisteredRoute {
  */
 const HANDLER_REGISTRY: WeakMap<WeakKey, HonoOpenAPIHandler<Env>> = new WeakMap();
 
+/** The `OpenAPIHono` behind each `fromHono(...)` proxy, for `route()` mounting. */
+const PROXY_TARGETS: WeakMap<WeakKey, Hono> = new WeakMap();
+
 /**
  * Look up the `HonoOpenAPIHandler` associated with a proxied app. Internal
  * helper for `buildPerTenantOpenApi`. Returns `undefined` for any app not
@@ -461,6 +464,16 @@ export function fromHono<E extends Env = Env>(
         };
       }
 
+      // Mount the app behind a `fromHono` proxy, never the proxy itself:
+      // `OpenAPIHono.route()` writes a private field on the app it mounts, and
+      // a private field access on a Proxy throws.
+      if (prop === 'route') {
+        return (path: string, subApp: Hono) => {
+          target.route(path, PROXY_TARGETS.get(subApp) ?? subApp);
+          return proxy;
+        };
+      }
+
       const value = target[prop as keyof typeof target];
       if (typeof value === 'function') {
         return value.bind(target);
@@ -470,5 +483,6 @@ export function fromHono<E extends Env = Env>(
   });
 
   HANDLER_REGISTRY.set(proxy, handler as unknown as HonoOpenAPIHandler<Env>);
+  PROXY_TARGETS.set(proxy, app as unknown as Hono);
   return proxy as HonoOpenAPIApp<E, Schema, string>;
 }
