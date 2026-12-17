@@ -14,6 +14,7 @@ import type {
   SortSpec,
 } from '../core/types';
 import { SEARCH_MODES } from '../core/types';
+import { withIncludableRelations } from '../relations/response-schema';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
 import {
@@ -262,20 +263,7 @@ export abstract class SearchEndpoint<
       Object.assign(shape, sortQueryShape(this.sortFields, this.defaultSort));
     }
 
-    // Filter fields
-    for (const field of this.filterFields) {
-      shape[field] = z.string().optional();
-    }
-
-    // Operator-based filter fields
-    if (this.filterConfig) {
-      for (const [field, operators] of Object.entries(this.filterConfig)) {
-        for (const op of operators) {
-          shape[`${field}[${op}]`] = z.string().optional();
-        }
-        shape[field] = z.string().optional();
-      }
-    }
+    this.addFilterParams(shape, this.filterFields, this.filterConfig);
 
     // Soft delete query parameters
     const softDeleteConfig = this.getSoftDeleteConfig();
@@ -297,7 +285,7 @@ export abstract class SearchEndpoint<
    */
   getSchema(): OpenAPIRouteSchema {
     const searchResultItemSchema = z.object({
-      item: this.getModelSchema(),
+      item: withIncludableRelations(this.getModelSchema(), this._meta, this.allowedIncludes),
       score: z.number().min(0).max(1),
       highlights: z.record(z.string(), z.array(z.string())).optional(),
       matchedFields: z.array(z.string()),
