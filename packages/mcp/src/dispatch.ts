@@ -1,4 +1,4 @@
-import { CRUD_ROUTES, ConfigurationException } from 'hono-crud/internal';
+import { ConfigurationException, CRUD_ROUTES } from 'hono-crud/internal';
 import type { RequestPlan } from './schema';
 import type { OperationName } from './types';
 
