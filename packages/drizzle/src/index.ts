@@ -1,40 +1,47 @@
+export * from './advanced';
+export * from './audit-log-storage';
+export * from './batch';
+export * from './crud';
+export * from './factory';
+export type { Fts5Index, Fts5IndexConfig, Fts5MatchOptions, Fts5PrefixMatch } from './fts5';
 export {
-  type QueryBuilder,
-  type Database,
-  type DrizzleDatabaseConstraint,
-  type DrizzleTable,
-  type DrizzleColumn,
-  type DrizzleSql,
-  type DrizzleDialect,
-  type DrizzleEnv,
-  type CountRow,
-  DRIZZLE_DIALECTS,
-  cast,
-  getTable,
-  getColumn,
-  loadDrizzleRelation,
-  loadDrizzleRelations,
+  buildFts5Match,
+  DEFAULT_FTS5_PREFIX_INDEX,
+  DEFAULT_FTS5_TOKENIZE,
+  defineFts5Index,
+  tokenizeFts5Query,
+} from './fts5';
+export {
   batchLoadDrizzleRelations,
   buildWhereCondition,
+  type CountRow,
+  cast,
+  type Database,
+  DRIZZLE_DIALECTS,
+  type DrizzleColumn,
+  type DrizzleDatabaseConstraint,
+  type DrizzleDialect,
+  type DrizzleEnv,
+  type DrizzleSql,
+  type DrizzleTable,
+  getColumn,
+  getTable,
+  loadDrizzleRelation,
+  loadDrizzleRelations,
+  type QueryBuilder,
   readCount,
 } from './helpers';
-export * from './crud';
-export * from './batch';
-export * from './advanced';
-export * from './factory';
-export * from './versioning-storage';
-export * from './audit-log-storage';
-export * from './timestamps';
-
+export type { DrizzleSchemas } from './schema-utils';
 // Re-export drizzle-zod schema utilities
 export {
-  createSelectSchema,
-  createInsertSchema,
-  createUpdateSchema,
   createDrizzleSchemas,
+  createInsertSchema,
+  createSelectSchema,
+  createUpdateSchema,
   isDrizzleZodAvailable,
 } from './schema-utils';
-export type { DrizzleSchemas } from './schema-utils';
+export * from './timestamps';
+export * from './versioning-storage';
 
 import type { AdapterBundle } from 'hono-crud/internal';
 import {

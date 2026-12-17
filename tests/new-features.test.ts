@@ -127,7 +127,7 @@ describe('Cursor-Based Pagination', () => {
     expect(data.result_info.page).toBe(0);
     expect(data.result_info.has_next_page).toBe(true);
     expect(data.result_info.next_cursor).toBeDefined();
-    // Cursor walks are next-only (Stripe-style): prev_cursor never exists.
+    // The first page has nothing before it, so no prev_cursor.
     expect('prev_cursor' in data.result_info).toBe(false);
   });
 

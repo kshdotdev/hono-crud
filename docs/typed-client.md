@@ -111,6 +111,17 @@ async function demo() {
   const summary = await finance.json(); // { success: true; result: { totalCents; months } }
   summary.result.totalCents;
 }
+
+// Cursor walks (on a list endpoint with cursor pagination enabled): send
+// `result_info.next_cursor` or `result_info.prev_cursor` back as `cursor`.
+async function walkBack(cursor: string) {
+  const res = await client.api.projects.$get({ query: { cursor, limit: '20' } });
+  if (res.status === 200) {
+    const page = await res.json();
+    return page.result_info.prev_cursor; // string | undefined
+  }
+  return undefined;
+}
 ```
 
 ## What the client sees

@@ -321,6 +321,13 @@ class CappedItemList extends DrizzleListEndpoint {
   db = DB;
   protected override maxPerPage = 2;
 }
+/** Non-unique cursor field: the primary key must break the `age` ties. */
+class CursorByAgeItemList extends DrizzleListEndpoint {
+  _meta = baseMeta;
+  db = DB;
+  protected override cursorPaginationEnabled = true;
+  protected override cursorField = 'age';
+}
 
 class TenantCreate extends DrizzleCreateEndpoint {
   _meta = tenantMeta;
@@ -813,6 +820,7 @@ async function setup(): Promise<AdapterContext> {
   });
   registerCrud(app, '/cursor-items', { create: ItemCreate, list: CursorItemList });
   registerCrud(app, '/capped-items', { create: ItemCreate, list: CappedItemList });
+  registerCrud(app, '/cursor-items-by-age', { create: ItemCreate, list: CursorByAgeItemList });
   registerCrud(app, '/hook-items', { create: HookItemCreate });
   registerCrud(app, '/enc-items', {
     create: EncCreate,
