@@ -595,12 +595,6 @@ export abstract class PrismaAggregateEndpoint<
   protected async buildAggregateWhere(options: AggregateOptions): Promise<Record<string, unknown>> {
     const where: Record<string, unknown> = {};
 
-    // Apply soft delete filter
-    const softDeleteConfig = this.getSoftDeleteConfig();
-    if (softDeleteConfig.enabled && !options.withDeleted) {
-      applySoftDeleteExclusion(where, softDeleteConfig);
-    }
-
     // Apply filters
     if (options.filters) {
       const conditions: FilterCondition[] = [];
@@ -632,6 +626,15 @@ export abstract class PrismaAggregateEndpoint<
       for (const field of matchNothingFields) {
         where[field] = { in: [] };
       }
+    }
+
+    // Exclude soft-deleted rows as an AND conjunct, after the filters. Set as
+    // `where[field] = null`, a filter on the soft-delete field would overwrite
+    // it and count deleted rows.
+    const softDeleteConfig = this.getSoftDeleteConfig();
+    if (softDeleteConfig.enabled && !options.withDeleted) {
+      const conjuncts: unknown[] = Array.isArray(where.AND) ? where.AND : [];
+      where.AND = [...conjuncts, { [softDeleteConfig.field]: null }];
     }
 
     return where;
