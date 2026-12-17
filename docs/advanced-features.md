@@ -673,6 +673,12 @@ field type like list filters, so `?role=admn` on an enum field is
 `400 VALIDATION_ERROR`, and query keys that aren't filterable fields are
 ignored.
 
+On the Prisma adapter, `count=<field>`, `countDistinct` and `having` are
+computed in memory: the matching rows are read with `findMany` first, because
+the adapter's native `aggregate` / `groupBy` path covers only the row count
+(`count=*`) and `sum` / `avg` / `min` / `max`. Narrow the request with filters,
+or use `count=*`, when the table is large.
+
 ---
 
 ## Export / Import
