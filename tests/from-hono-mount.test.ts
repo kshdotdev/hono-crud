@@ -54,8 +54,11 @@ const info = { title: 't', version: '1' };
 type Operation = { operationId?: string };
 type Doc = { paths?: Record<string, Record<string, Operation>> };
 
+/** The document methods, whatever the app's env, schema and base path. */
+type Documented = Pick<OpenAPIHono, 'getOpenAPIDocument' | 'getOpenAPI31Document'>;
+
 /** `'GET /comments/{id}'` → operationId, from both the 3.0 and 3.1 generators. */
-function operationIds(app: OpenAPIHono): Record<string, string | undefined> {
+function operationIds(app: Documented): Record<string, string | undefined> {
   const docs = [
     app.getOpenAPIDocument({ openapi: '3.0.0', info }) as Doc,
     app.getOpenAPI31Document({ openapi: '3.1.0', info }) as Doc,
@@ -161,6 +164,15 @@ describe('basePath() on a fromHono app', () => {
     const v1 = v1App({ operationIds: false });
     registerCrud(v1, '/comments', commentEndpoints());
     expect(Object.values(operationIds(v1))).toEqual(Array(5).fill(undefined));
+  });
+
+  // The README's form: the base path is set first, then the app is set up.
+  it('sets up an app that already has a base path', async () => {
+    const api = fromHono(new OpenAPIHono().basePath('/api'));
+    registerCrud(api, '/comments', { list: commentEndpoints().list });
+
+    expect((await api.request('/api/comments')).status).toBe(200);
+    expect(operationIds(api)).toEqual({ 'GET /api/comments': 'listComments' });
   });
 
   it('chains through a second basePath()', async () => {
