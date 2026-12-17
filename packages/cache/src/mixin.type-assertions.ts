@@ -38,4 +38,4 @@ const CompatBase = withCache(AppRoute);
 const _compatHasMethods: (i: InstanceType<typeof CompatBase>) => Promise<unknown> = (i) =>
   i.getCachedResponse();
 
-export { _cachedKeepsEnv, _cachedHasMethods, _invKeepsEnv, _invHasMethods, _compatHasMethods };
+export { _cachedHasMethods, _cachedKeepsEnv, _compatHasMethods, _invHasMethods, _invKeepsEnv };

@@ -1,5 +1,5 @@
 import { matchPath } from '../../utils/path-match';
-import type { LogEntry, LogQueryOptions, LoggingStorage, PathPattern } from '../types';
+import type { LogEntry, LoggingStorage, LogQueryOptions, PathPattern } from '../types';
 
 /**
  * Sort-key extractors, exhaustive over the closed `sort.field` union: adding
@@ -285,10 +285,7 @@ export class MemoryLoggingStorage implements LoggingStorage {
 
       // Filter by error message
       if (options.errorMessage) {
-        if (
-          !entry.error?.message ||
-          !entry.error.message.toLowerCase().includes(options.errorMessage.toLowerCase())
-        ) {
+        if (!entry.error?.message?.toLowerCase().includes(options.errorMessage.toLowerCase())) {
           continue;
         }
       }
