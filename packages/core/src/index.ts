@@ -82,6 +82,7 @@ export { defineModels, defineModelsExtending } from './core/model-registry';
 export { extractNestedData, isDirectNestedData } from './core/nested-writes';
 export type { OpenAPIConfig, RegisteredRoute, RouterOptions } from './core/openapi';
 export { fromHono, HonoOpenAPIHandler } from './core/openapi';
+export type { CrudRouteHint, OperationIdContext, OperationIdsOption } from './core/operation-id';
 export type {
   CrudEndpointName,
   CrudEndpoints,

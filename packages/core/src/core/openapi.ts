@@ -3,7 +3,14 @@ import type { Context, Env, Hono, MiddlewareHandler } from 'hono';
 import type { BlankSchema, Schema } from 'hono/types';
 import { openApiValidationHook, toOpenApiPath } from '../openapi/utils';
 import { ApiException } from './exceptions';
-import { resolveInstanceSchemaTags } from './generate-endpoint-class';
+import { instanceModel, resolveInstanceSchemaTags } from './generate-endpoint-class';
+import {
+  applyDefaultOperationId,
+  type CrudRouteHint,
+  type OperationIdContext,
+  type OperationIdsOption,
+} from './operation-id';
+import { declareBasePathParams } from './path-params';
 import type { OpenAPIRoute } from './route';
 import { isRouteClass, jsonResponse } from './route';
 import type { RouteClassEntry } from './rpc-types';
@@ -22,6 +29,14 @@ export interface OpenAPIConfig {
 
 export interface RouterOptions {
   openapi_url?: string;
+  /**
+   * Default `operationId` generation for `registerCrud` routes
+   * (`listComments`, `getComment`, `listNoteComments`, ...). On by default;
+   * `false` emits no default, so only explicit `schema.operationId`s appear;
+   * a function replaces the built-in naming. An explicit `schema.operationId`
+   * always wins. See `core/operation-id.ts` for the naming rules.
+   */
+  operationIds?: OperationIdsOption;
 }
 
 type RouteMethod = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'options' | 'head';
@@ -53,6 +68,8 @@ export interface RegisteredRoute {
   path: string;
   schema: OpenAPIRouteSchema;
   routeClass: OpenAPIRouteClass;
+  /** Set for routes registered by `registerCrud`: the slot and base path. */
+  crud?: CrudRouteHint;
 }
 
 /**
@@ -66,6 +83,9 @@ export interface RegisteredRoute {
  * itself is opaque storage so the lack of generic propagation is fine.
  */
 const HANDLER_REGISTRY: WeakMap<WeakKey, HonoOpenAPIHandler<Env>> = new WeakMap();
+
+/** The `OpenAPIHono` behind each `fromHono(...)` proxy, for `route()` mounting. */
+const PROXY_TARGETS: WeakMap<WeakKey, Hono> = new WeakMap();
 
 /**
  * Look up the `HonoOpenAPIHandler` associated with a proxied app. Internal
@@ -137,6 +157,8 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
   private app: OpenAPIHono<E>;
   private options: RouterOptions;
   protected routes: Map<string, RegisteredRoute> = new Map();
+  /** operationId → the route that holds it, and whether it was generated. */
+  private operationIds: Map<string, { routeKey: string; generated: boolean }> = new Map();
 
   constructor(app: OpenAPIHono<E>, options: RouterOptions = {}) {
     this.app = app;
@@ -147,13 +169,15 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
   }
 
   /**
-   * Registers an OpenAPIRoute class as a route.
+   * Registers an OpenAPIRoute class as a route. `crud` is passed by
+   * `registerCrud` so the route gets a default `operationId`.
    */
   registerRoute(
     method: RouteMethod,
     path: string,
     RouteClass: typeof OpenAPIRoute,
     middlewares: MiddlewareHandler<E>[] = [],
+    crud?: CrudRouteHint,
   ): void {
     const routeKey = `${method.toUpperCase()} ${path}`;
 
@@ -167,13 +191,26 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
     // declared once and honored everywhere; an explicit `schema.tags` still
     // wins, and instances with no `_meta` pass through untouched. Doc-only:
     // the validation path (`getValidatedData`) is unaffected.
-    const schema = resolveInstanceSchemaTags(instance);
+    const tagged = resolveInstanceSchemaTags(instance);
+    // `crud` comes only from `registerCrud`, whose routes use the CRUD verbs.
+    const named = crud
+      ? applyDefaultOperationId(
+          tagged,
+          { ...crud, method: method as OperationIdContext['method'], path },
+          instanceModel(instance),
+          this.options.operationIds,
+        )
+      : tagged;
+    // Any id the endpoint didn't set explicitly was generated (default or naming function).
+    this.claimOperationId(routeKey, named.operationId, tagged.operationId === undefined);
+    const schema = crud ? declareBasePathParams(named, crud.basePath) : named;
 
     this.routes.set(routeKey, {
       method,
       path,
       schema,
       routeClass: RouteClass as unknown as OpenAPIRouteClass,
+      crud,
     });
 
     // Create the zod-openapi route config
@@ -239,6 +276,27 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
         throw error;
       }
     });
+  }
+
+  /**
+   * Fail at setup when a generated `operationId` duplicates another one in
+   * this app — the OpenAPI spec requires ids to be unique, and generators
+   * either reject the doc or suffix the name by registration order.
+   * Duplicates between two explicit ids are left alone, as before defaults.
+   */
+  private claimOperationId(routeKey: string, id: string | undefined, generated: boolean): void {
+    if (id === undefined) return;
+    const holder = this.operationIds.get(id);
+    if (!holder) {
+      this.operationIds.set(id, { routeKey, generated });
+      return;
+    }
+    if (holder.routeKey === routeKey || !(holder.generated || generated)) return;
+    const fix =
+      'Set `schema.operationId` on one of the endpoints, or pass `operationIds: false` to fromHono().';
+    throw new Error(
+      `fromHono(): operationId "${id}" is used by both ${holder.routeKey} and ${routeKey}. ${fix}`,
+    );
   }
 
   /**
@@ -406,6 +464,16 @@ export function fromHono<E extends Env = Env>(
         };
       }
 
+      // Mount the app behind a `fromHono` proxy, never the proxy itself:
+      // `OpenAPIHono.route()` writes a private field on the app it mounts, and
+      // a private field access on a Proxy throws.
+      if (prop === 'route') {
+        return (path: string, subApp: Hono) => {
+          target.route(path, PROXY_TARGETS.get(subApp) ?? subApp);
+          return proxy;
+        };
+      }
+
       const value = target[prop as keyof typeof target];
       if (typeof value === 'function') {
         return value.bind(target);
@@ -415,5 +483,6 @@ export function fromHono<E extends Env = Env>(
   });
 
   HANDLER_REGISTRY.set(proxy, handler as unknown as HonoOpenAPIHandler<Env>);
+  PROXY_TARGETS.set(proxy, app as unknown as Hono);
   return proxy as HonoOpenAPIApp<E, Schema, string>;
 }
