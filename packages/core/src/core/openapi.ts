@@ -190,18 +190,17 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
 
   /**
    * Applies the options of a later `fromHono(app, options)` call on the same
-   * app. They replace the current ones while no class route is registered.
-   * After that the ids already claimed were named under the current ones, so
-   * different options fail at setup.
+   * app, on top of the current ones. `operationIds` can only change while no
+   * class route is registered: after that, ids were already claimed under the
+   * current naming, so a different value fails at setup. A naming function is
+   * compared by identity.
    */
   updateOptions(options: RouterOptions): void {
     const next: RouterOptions = { ...this.options, ...options };
-    const keys = Object.keys(next) as (keyof RouterOptions)[];
-    if (keys.every((key) => next[key] === this.options[key])) return;
-    if (this.routes.size > 0) {
+    if (next.operationIds !== this.options.operationIds && this.routes.size > 0) {
       throw new Error(
-        'fromHono(): the app already has class routes, registered under other options. ' +
-          'Pass the options to the first fromHono() call for this app.',
+        "fromHono(): `operationIds` can't change once the app has class routes. " +
+          'Pass it to the first fromHono() call for this app.',
       );
     }
     this.options = next;
@@ -390,12 +389,13 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
  * (`fromHono(app) === app`). It stays a real `OpenAPIHono`, so it mounts and
  * chains like one: `parent.route('/api', app)` works whatever the parent is,
  * and `app.basePath('/v1')` returns an app set up the same way, under the
- * same options, with its own routes, ids and OpenAPI document.
+ * options `app` has at that point, with its own routes, ids and OpenAPI
+ * document.
  *
  * Calling `fromHono` again on an app it already set up returns that app
- * rather than wrapping it twice. Options passed on a later call replace the
- * current ones while the app has no class routes; once it has, different
- * options throw.
+ * rather than wrapping it twice. Options passed on a later call apply on top
+ * of the current ones; `operationIds` can only change while the app has no
+ * class routes, and a different value throws once it has.
  *
  * Middleware should be applied directly to the app using `app.use()`.
  *

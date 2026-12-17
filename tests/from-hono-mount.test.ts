@@ -216,6 +216,17 @@ describe('chaining on a fromHono app', () => {
     expect(app.get('/ping', Ping)).toBe(app);
   });
 
+  // Hono answers HEAD from the GET route and has no `head()` for plain handlers.
+  it('rejects plain handlers on head()', () => {
+    const app = fromHono(new OpenAPIHono());
+    const head = app.head as unknown as (path: string, handler: () => Response) => unknown;
+
+    expect(() => head('/ping', () => new Response())).toThrow(TypeError);
+    expect(() => head('/ping', () => new Response())).toThrow(
+      /app\.head\(\) takes an OpenAPIRoute class/,
+    );
+  });
+
   it('registers a class route after onError() in the same chain', async () => {
     const app = fromHono(new OpenAPIHono());
 
@@ -289,17 +300,36 @@ describe('fromHono() on an app it already set up', () => {
     expect(operationIds(v2)).toEqual({ 'GET /v2/comments': 'v2_listComments' });
   });
 
-  it('rejects different options once the app has class routes', () => {
+  it('rejects a different operationIds once the app has class routes', () => {
     const naming: RouterOptions = { operationIds: ({ defaultId }) => defaultId };
     const app = fromHono(new OpenAPIHono(), naming);
     app.get('/ping', Ping);
 
     expect(() => fromHono(app, { operationIds: false })).toThrow(
-      /fromHono\(\): the app already has class routes, registered under other options/,
+      /fromHono\(\): `operationIds` can't change once the app has class routes/,
+    );
+    // A naming function is compared by identity, so an equivalent new one counts as different.
+    expect(() => fromHono(app, { operationIds: ({ defaultId }) => defaultId })).toThrow(
+      /`operationIds` can't change/,
     );
     expect(fromHono(app)).toBe(app);
     expect(fromHono(app, {})).toBe(app);
     expect(fromHono(app, naming)).toBe(app);
+  });
+
+  it('applies later options on top of the current ones', async () => {
+    const app = fromHono(new OpenAPIHono(), { operationIds: false });
+    app.get('/ping', Ping);
+
+    // `openapi_url` names no route, so it can still change; `operationIds` stays off.
+    fromHono(app, { openapi_url: '/spec.json' });
+    // Without a path `doc()` falls back to `openapi_url`, which its types don't spell out.
+    const doc = app.doc as unknown as (path: undefined, config: { info: typeof info }) => unknown;
+    doc(undefined, { info });
+    registerCrud(app, '/comments', { list: commentEndpoints().list });
+
+    expect((await app.request('/spec.json')).status).toBe(200);
+    expect(operationIds(app)).toEqual({ 'GET /ping': undefined, 'GET /comments': undefined });
   });
 });
 
