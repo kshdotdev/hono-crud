@@ -16,7 +16,7 @@ import type {
   SchemaKeys,
   SortSpec,
 } from '../core/types';
-import { SORT_DIRECTIONS, isFilterOperator } from '../core/types';
+import { isFilterOperator, SORT_DIRECTIONS } from '../core/types';
 
 // Re-export core types
 export type {

@@ -14,10 +14,10 @@ import { withIncludableRelations } from '../relations/response-schema';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
 import {
+  boundedPageSize,
   type ListFilterParseOptions,
   type ListFilters,
   type ModelObject,
-  boundedPageSize,
   pagingQueryShape,
   parseListFilters,
   sortQueryShape,
