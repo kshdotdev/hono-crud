@@ -13,7 +13,15 @@
  * - `?orderBy=` sorts groups by an aggregate alias or a group key before
  *   paging (prisma's native `groupBy` included);
  * - `?count=<field>` counts non-null values under the `count<Field>` alias
- *   on every adapter, so `?orderBy=count<Field>` can sort by it;
+ *   on every adapter, so `?orderBy=count<Field>` can sort by it; the response
+ *   carries the requested aliases and nothing else (the row `count` only for
+ *   `count=*`), as `values` when ungrouped and as `groups` + `totalGroups`
+ *   when grouped;
+ * - a leg whose `aggregateFieldCounts` capability is 'native' (prisma) counts
+ *   fields in the database and never reads the rows; it also returns a
+ *   numeric group key as a number where the 'in-memory' legs return a string,
+ *   and averages a group with no values to 0 where they return null (both
+ *   asserted per leg, by name);
  * - a non-integer or zero limit is `400 VALIDATION_ERROR`, one above `maxLimit` is
  *   `400 AGGREGATION_ERROR`;
  * - `?withDeleted=true` counts soft-deleted rows, `=false` (or absent) does
@@ -26,7 +34,7 @@
  *   adapter as a column.
  */
 import { expect, test } from 'vitest';
-import type { AdapterDescriptor, ConformanceRecord, CtxGetter } from '../contract';
+import type { AdapterDescriptor, ConformanceApp, ConformanceRecord, CtxGetter } from '../contract';
 import { createRecord, expectError, expectList, expectSuccess } from '../contract';
 import { seedFilterRows } from '../model';
 
@@ -36,7 +44,35 @@ interface AggregateBody {
   totalGroups?: number;
 }
 
-export function registerAggregateQueryCells(_descriptor: AdapterDescriptor, ctx: CtxGetter): void {
+/**
+ * Rows added on top of FILTER_SEED (five rows, all with an age) so that row
+ * counts and age counts differ and one age repeats: 8 rows, 7 ages, three of
+ * them 28.
+ */
+const NULLABLE_AGE_ROWS = [
+  ['Erin', 'user', 28],
+  ['Finn', 'guest', null],
+  ['Gail', 'guest', 28],
+] as const;
+
+async function seedNullableAges(app: ConformanceApp): Promise<void> {
+  await seedFilterRows(app, '/items');
+  for (const [name, role, age] of NULLABLE_AGE_ROWS) {
+    await createRecord(app, '/items', {
+      name,
+      email: `${name.toLowerCase()}@conformance.test`,
+      role,
+      age,
+    });
+  }
+}
+
+export function registerAggregateQueryCells(descriptor: AdapterDescriptor, ctx: CtxGetter): void {
+  const nativeFieldCounts = descriptor.capabilities.aggregateFieldCounts === 'native';
+
+  const aggregate = async (query: string): Promise<AggregateBody> =>
+    expectSuccess<AggregateBody>(await ctx().app.request(`/items/aggregate?${query}`), 200);
+
   test('aggregate: ?limit and ?offset page grouped results', async () => {
     const { app } = ctx();
     await seedFilterRows(app, '/items');
@@ -101,6 +137,97 @@ export function registerAggregateQueryCells(_descriptor: AdapterDescriptor, ctx:
     );
     expect(body.groups).toEqual([{ key: { role: 'user' }, values: { countAge: 3 } }]);
   });
+
+  test('aggregate: ungrouped ?count=<field> counts non-null values and returns only the requested aliases', async () => {
+    await seedNullableAges(ctx().app);
+
+    // The whole result is compared, so an unrequested row `count`, or any
+    // key beside `values`, fails here.
+    expect(await aggregate('count=age')).toEqual({ values: { countAge: 7 } });
+    expect(await aggregate('count=*&count=age')).toEqual({ values: { count: 8, countAge: 7 } });
+    // Filters narrow a field count like any other aggregate.
+    expect(await aggregate('count=age&role=guest')).toEqual({ values: { countAge: 3 } });
+    // Another aggregate in the same request does not bring the row count back.
+    expect(await aggregate('count=age&max=age')).toEqual({
+      values: { countAge: 7, maxAge: 50 },
+    });
+  });
+
+  // Ages group as 22, 28 (three rows), 35, 40, 50 and null (one row): six
+  // groups, the 28 group on top by name count. The group key's type is the one
+  // thing the legs disagree on; everything else in the result is identical.
+  const groupedByAge = async (): Promise<void> => {
+    await seedNullableAges(ctx().app);
+    const ageKey = nativeFieldCounts ? 28 : '28';
+
+    expect(
+      await aggregate('count=name&groupBy=age&orderBy=countName&orderDirection=desc&limit=1'),
+    ).toEqual({ groups: [{ key: { age: ageKey }, values: { countName: 3 } }], totalGroups: 6 });
+    // A null group key stays null on every leg (and sorts first).
+    expect(await aggregate('count=name&groupBy=age&orderBy=age&limit=1')).toEqual({
+      groups: [{ key: { age: null }, values: { countName: 1 } }],
+      totalGroups: 6,
+    });
+  };
+  if (nativeFieldCounts) {
+    test(
+      'aggregate: ?count=<field>&groupBy=<numeric field> keeps the group key a number',
+      groupedByAge,
+    );
+  } else {
+    test(
+      `aggregate: ?count=<field>&groupBy=<numeric field> returns the group key as a string on ${descriptor.name} [PINNED divergence: in-memory grouping builds keys from strings]`,
+      groupedByAge,
+    );
+  }
+
+  // The null-age group averages no values. Core's in-memory path reports
+  // null; prisma's native mapping defaults a missing average to 0.
+  const emptyGroupAverage = async (): Promise<void> => {
+    await seedNullableAges(ctx().app);
+    expect(await aggregate('count=name&avg=age&groupBy=age&orderBy=age&limit=1')).toEqual({
+      groups: [
+        { key: { age: null }, values: { countName: 1, avgAge: nativeFieldCounts ? 0 : null } },
+      ],
+      totalGroups: 6,
+    });
+  };
+  if (nativeFieldCounts) {
+    test(
+      `aggregate: ?count=<field>&avg=<field> averages a group with no values to 0 on ${descriptor.name} [PINNED divergence: the native mapping defaults a missing average to 0, in-memory legs return null]`,
+      emptyGroupAverage,
+    );
+  } else {
+    test(
+      'aggregate: ?count=<field>&avg=<field> averages a group with no values to null',
+      emptyGroupAverage,
+    );
+  }
+
+  if (nativeFieldCounts) {
+    test('aggregate: ?count=<field> is counted by the database, never from rows read into memory', async () => {
+      const inspectRowReads = ctx().inspectAggregateRowReads;
+      if (!inspectRowReads) {
+        throw new Error(
+          `${descriptor.name} declares native field counts but exposes no inspectAggregateRowReads`,
+        );
+      }
+      await seedNullableAges(ctx().app);
+
+      await aggregate('count=age');
+      await aggregate('count=*&count=age&avg=age');
+      await aggregate('count=age&groupBy=role');
+      await aggregate('count=name&avg=age&groupBy=age&orderBy=countName');
+      expect(inspectRowReads()).toBe(0);
+
+      // Control: a distinct count has no native form, so it does read the
+      // rows. Without it a counter that never moved would pass the line above.
+      expect(await aggregate('countDistinct=role')).toEqual({ values: { countDistinctRole: 3 } });
+      expect(inspectRowReads()).toBe(1);
+    });
+  } else {
+    test.skip(`aggregate: ?count=<field> is counted by the database [skipped: ${descriptor.name} computes every aggregate from rows read into memory]`, () => {});
+  }
 
   test('aggregate: a malformed or zero limit is 400 VALIDATION_ERROR, one above maxLimit is 400 AGGREGATION_ERROR', async () => {
     const { app } = ctx();

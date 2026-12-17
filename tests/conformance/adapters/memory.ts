@@ -673,6 +673,8 @@ export const memoryConformance: AdapterDescriptor = {
     // decrypt-on-return, and per-record `bulk_patched` events all work.
     bulkPatchReturnsRecords: true,
     versionHistory: true,
+    // Every aggregate runs through core's `computeAggregations`.
+    aggregateFieldCounts: 'in-memory',
   },
   tenant: {
     field: 'tenantId',

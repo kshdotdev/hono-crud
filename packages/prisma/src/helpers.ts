@@ -62,12 +62,14 @@ export interface PrismaModelOperations<Row = Record<string, unknown>> {
 
 /**
  * Structural shape of a native Prisma aggregate/groupBy result row:
- * `_count` is a number (or `{ _all }` object depending on args), the
- * per-operation maps hold `number | null` per selected field, and groupBy
- * rows additionally carry the group-key columns (the index signature).
+ * `_count` is a number for `_count: true`, or a map for a per-field select
+ * (`_count: { _all: true, age: true }`) holding the row count under `_all`
+ * and each named field's non-null count under its name. The per-operation
+ * maps hold `number | null` per selected field, and groupBy rows additionally
+ * carry the group-key columns (the index signature).
  */
 export interface PrismaAggregateRow {
-  _count?: number | { _all?: number };
+  _count?: number | Record<string, number | undefined>;
   _sum?: Record<string, number | null>;
   _avg?: Record<string, number | null>;
   _min?: Record<string, number | null>;

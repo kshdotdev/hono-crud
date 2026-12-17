@@ -42,6 +42,7 @@ import {
   executePrismaQuery,
   findByUpsertKeys,
   getPrismaModel,
+  type PrismaAggregateRow,
   type PrismaClient,
   type PrismaModelOperations,
 } from './helpers';
@@ -561,9 +562,55 @@ export abstract class PrismaVersionRollbackEndpoint<
   }
 }
 
+/** Fields a request counts by name (`count=<field>`), leaving out the row count (`count=*`). */
+function namedCountFields(countFields: string[]): string[] {
+  return countFields.filter((field) => field !== '*');
+}
+
+/**
+ * The `_count` argument for a request that counts fields by name:
+ * `{ _all: true, <field>: true }`. Prisma reports the row count under `_all`
+ * and, under each field, how many rows hold a non-null value for it, in
+ * `aggregate` and `groupBy` alike.
+ */
+function fieldCountSelect(fields: string[]): Record<string, true> {
+  const select: Record<string, true> = { _all: true };
+  for (const field of fields) {
+    select[field] = true;
+  }
+  return select;
+}
+
+/**
+ * Maps a per-field `_count` result onto the aliases the request asked for, in
+ * request order: `count` for `count=*`, `count<Field>` for a named field. The
+ * row count is always in the result (`_all`) but is reported only when asked
+ * for; a request without a field count always carries it.
+ */
+function readFieldCounts(
+  count: PrismaAggregateRow['_count'],
+  requested: string[],
+): Record<string, number> {
+  const byField: Record<string, number | undefined> = typeof count === 'object' ? count : {};
+  const values: Record<string, number> = {};
+  for (const field of requested) {
+    if (field === '*') {
+      values.count = byField._all ?? 0;
+    } else {
+      const camelField = field.charAt(0).toUpperCase() + field.slice(1);
+      values[`count${camelField}`] = byField[field] ?? 0;
+    }
+  }
+  return values;
+}
+
 /**
  * Prisma Aggregate endpoint.
  * Computes aggregations (COUNT, SUM, AVG, MIN, MAX) with GROUP BY support.
+ *
+ * `count=*`, `count=<field>`, `sum`, `avg`, `min` and `max` run in the database
+ * (`aggregate` / `groupBy`). `countDistinct` and `having` read the matching
+ * rows and compute in memory.
  */
 export abstract class PrismaAggregateEndpoint<
   E extends Env = Env,
@@ -645,14 +692,10 @@ export abstract class PrismaAggregateEndpoint<
     const where = await this.buildAggregateWhere(options);
 
     // Fall back to in-memory computation if native aggregation is disabled,
-    // for HAVING clauses (not supported by Prisma aggregate), and for field
-    // counts / countDistinct, which the native mapping reports only as the
-    // row `count` instead of `count<Field>` / `countDistinct<Field>`.
-    const hasFieldCount = options.aggregations.some(
-      (agg) =>
-        agg.operation === 'countDistinct' || (agg.operation === 'count' && agg.field !== '*'),
-    );
-    if (!this.useNativeAggregation || options.having || hasFieldCount) {
+    // for HAVING clauses (not supported by Prisma aggregate), and for
+    // countDistinct, which Prisma's aggregate / groupBy cannot express.
+    const hasCountDistinct = options.aggregations.some((agg) => agg.operation === 'countDistinct');
+    if (!this.useNativeAggregation || options.having || hasCountDistinct) {
       const records = await model.findMany({ where });
       return computeAggregations(records, options);
     }
@@ -705,8 +748,10 @@ export abstract class PrismaAggregateEndpoint<
     // Group aggregations by operation type
     const grouped = this.groupAggregationsByOperation(options.aggregations);
 
-    // Always include count
-    aggregateArgs._count = true;
+    // Always include count. A request that names fields (`count=age`) selects
+    // them next to the row count.
+    const countedFields = namedCountFields(grouped.count);
+    aggregateArgs._count = countedFields.length ? fieldCountSelect(countedFields) : true;
 
     // Build aggregation fields
     for (const [op, fields] of [
@@ -730,7 +775,9 @@ export abstract class PrismaAggregateEndpoint<
       const result = await model.aggregate(aggregateArgs);
 
       // Map results to our format
-      if (result._count !== undefined) {
+      if (countedFields.length) {
+        Object.assign(values, readFieldCounts(result._count, grouped.count));
+      } else if (result._count !== undefined) {
         values.count =
           typeof result._count === 'object' ? (result._count._all ?? 0) : result._count;
       }
@@ -763,7 +810,9 @@ export abstract class PrismaAggregateEndpoint<
         }
       }
 
-      return { values, groups: [] };
+      // A field-count request keeps the envelope the in-memory path gives it on
+      // every adapter: `values` alone.
+      return countedFields.length ? { values } : { values, groups: [] };
     } catch {
       // Fall back to in-memory computation if native aggregation fails
       const records = await model.findMany({ where });
@@ -790,8 +839,10 @@ export abstract class PrismaAggregateEndpoint<
     // Group aggregations by operation type
     const grouped = this.groupAggregationsByOperation(options.aggregations);
 
-    // Build aggregation fields
-    groupByArgs._count = true;
+    // Build aggregation fields. A request that names fields (`count=age`)
+    // selects them next to the row count.
+    const countedFields = namedCountFields(grouped.count);
+    groupByArgs._count = countedFields.length ? fieldCountSelect(countedFields) : true;
 
     for (const [op, fields] of [
       ['_sum', grouped.sum],
@@ -825,8 +876,12 @@ export abstract class PrismaAggregateEndpoint<
           }
 
           // Add count
-          groupValues.count =
-            typeof result._count === 'object' ? (result._count._all ?? 0) : (result._count ?? 0);
+          if (countedFields.length) {
+            Object.assign(groupValues, readFieldCounts(result._count, grouped.count));
+          } else {
+            groupValues.count =
+              typeof result._count === 'object' ? (result._count._all ?? 0) : (result._count ?? 0);
+          }
 
           // Add aggregations
           if (result._sum && grouped.sum.length) {
@@ -860,14 +915,22 @@ export abstract class PrismaAggregateEndpoint<
           return { key, values: groupValues };
         });
 
+      // Native groupBy returns every group unordered; apply orderBy / limit /
+      // offset exactly as the in-memory path does.
+      const page = orderAndPageGroups(groups, options);
+
+      // A field-count request keeps the envelope the in-memory path gives it on
+      // every adapter: the groups, with no overall row count it did not ask for.
+      if (countedFields.length) {
+        return page;
+      }
+
       // Calculate overall values from groups
       const values: Record<string, number | null> = {
         count: groups.reduce((sum, g) => sum + ((g.values.count as number) || 0), 0),
       };
 
-      // Native groupBy returns every group unordered; apply orderBy / limit /
-      // offset exactly as the in-memory path does.
-      return { values, ...orderAndPageGroups(groups, options) };
+      return { values, ...page };
     } catch {
       // Fall back to in-memory computation if native groupBy fails
       const records = await model.findMany({ where });

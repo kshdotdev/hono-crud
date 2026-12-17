@@ -160,6 +160,23 @@ export interface ConformanceCapabilities {
    * column; the skip is named.
    */
   versionHistory: boolean;
+  /**
+   * How this leg answers an aggregate request that names a field count
+   * (`?count=<field>`). The counts and the response envelope are the same
+   * either way; what differs is listed here, and the aggregate cells assert
+   * each variant by name.
+   *
+   * 'in-memory': the adapter reads the matching rows and core's
+   *   `computeAggregations` does the rest (memory, drizzle). Grouping builds
+   *   its keys from strings, so a numeric group key comes back as a string
+   *   (`{ age: '28' }`), and `avg` over no values is `null`.
+   * 'native': the database computes it (prisma `_count: { <field>: true }` in
+   *   `aggregate` / `groupBy`). Group keys keep their column type
+   *   (`{ age: 28 }`), `avg` over no values is `0` (the native mapping's
+   *   default), and no row is read into memory: the leg exposes
+   *   `AdapterContext.inspectAggregateRowReads` so the cell can prove it.
+   */
+  aggregateFieldCounts: 'in-memory' | 'native';
 }
 
 /** A single audit-store entry as the conformance suite inspects it. */
@@ -209,6 +226,13 @@ export interface AdapterContext {
    * `await` the result.
    */
   inspectAudit?(): ConformanceAuditEntry[] | Promise<ConformanceAuditEntry[]>;
+  /**
+   * How many times the `/items` aggregate endpoint has read rows into memory
+   * since the last `reset()`. Present only on legs whose `aggregateFieldCounts`
+   * capability is 'native': there a row read means an in-memory aggregation,
+   * which is also what a failed native call silently falls back to.
+   */
+  inspectAggregateRowReads?(): number;
 }
 
 export interface AdapterDescriptor {

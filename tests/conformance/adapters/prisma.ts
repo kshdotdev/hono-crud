@@ -231,9 +231,31 @@ async function setup(): Promise<AdapterContext> {
     prisma = crudClient;
     protected override sortFields = ['age'];
   }
+  // The aggregate endpoint's only `findMany` calls are its in-memory paths
+  // (`countDistinct`, `having`, and the fallback after a failed native call),
+  // so counting them tells the aggregate cell whether `?count=<field>` was
+  // answered by the database.
+  let aggregateRowReads = 0;
   class ItemAggregate extends PrismaAggregateEndpoint {
     _meta = baseMeta;
     prisma = crudClient;
+
+    protected override async getModel() {
+      const model = await super.getModel();
+      return new Proxy(model, {
+        get(target, property): unknown {
+          if (property === 'findMany') {
+            return (args: Parameters<typeof target.findMany>[0]) => {
+              aggregateRowReads += 1;
+              return target.findMany(args);
+            };
+          }
+          // Everything else is the delegate's own, called on the delegate.
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    }
   }
   class ItemUpsert extends PrismaUpsertEndpoint {
     _meta = baseMeta;
@@ -466,6 +488,7 @@ async function setup(): Promise<AdapterContext> {
     await db.user.deleteMany();
     await db.encItem.deleteMany();
     resetRecorder();
+    aggregateRowReads = 0;
   };
   await reset();
 
@@ -554,6 +577,7 @@ async function setup(): Promise<AdapterContext> {
       const row = await db.encItem.findUnique({ where: { id }, select: { secret: true } });
       return row?.secret ?? undefined;
     },
+    inspectAggregateRowReads: () => aggregateRowReads,
   };
 }
 
@@ -595,6 +619,9 @@ export const prismaConformance: AdapterDescriptor = {
     // The examples `users` table has no version column, so the finalize model
     // carries no versioning and mounts no version verbs; the skip is named.
     versionHistory: false,
+    // `?count=<field>` is a per-field `_count` in Prisma's `aggregate` /
+    // `groupBy`; `inspectAggregateRowReads` lets the cell prove no row was read.
+    aggregateFieldCounts: 'native',
   },
   tenant: {
     field: 'status',
