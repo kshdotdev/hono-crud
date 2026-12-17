@@ -3,7 +3,7 @@ import type { Env, MiddlewareHandler } from 'hono';
 import type { MergePath, Schema } from 'hono/types';
 import { setContextVar } from '../utils/context';
 import { CRUD_ROUTES, type CrudEndpointName } from './crud-routes';
-import { type HonoOpenAPIApp, getHandlerForApp } from './openapi';
+import { getHandlerForApp, type HonoOpenAPIApp } from './openapi';
 import { assertNoBasePathParamClash } from './path-params';
 import { recordCrudResource } from './resource-registry';
 import type { OpenAPIRoute } from './route';

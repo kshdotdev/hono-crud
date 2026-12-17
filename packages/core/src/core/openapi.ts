@@ -5,10 +5,10 @@ import { openApiValidationHook, toOpenApiPath } from '../openapi/utils';
 import { ApiException } from './exceptions';
 import { instanceModel, resolveInstanceSchemaTags } from './generate-endpoint-class';
 import {
+  applyDefaultOperationId,
   type CrudRouteHint,
   type OperationIdContext,
   type OperationIdsOption,
-  applyDefaultOperationId,
 } from './operation-id';
 import { declareBasePathParams } from './path-params';
 import type { OpenAPIRoute } from './route';

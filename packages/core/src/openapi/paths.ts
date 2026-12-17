@@ -31,7 +31,7 @@ import { z } from 'zod';
 import type { GeneratedEndpoints } from '../config/index';
 import { CRUD_ROUTES, type CrudEndpointName } from '../core/crud-routes';
 import { instanceModel, resolveInstanceSchemaTags } from '../core/generate-endpoint-class';
-import { type OperationIdsOption, applyDefaultOperationId } from '../core/operation-id';
+import { applyDefaultOperationId, type OperationIdsOption } from '../core/operation-id';
 import { assertNoBasePathParamClash, declareBasePathParams } from '../core/path-params';
 import type { OpenAPIRouteSchema } from '../core/types';
 import { toOpenApiPath } from './utils';
