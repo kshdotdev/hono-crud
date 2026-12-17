@@ -665,6 +665,12 @@ above `maxLimit` (default 1000) is `400 AGGREGATION_ERROR`. On a soft-delete
 model, `?withDeleted=true` (the model's `softDelete.queryParam`) includes
 deleted rows, unless the model sets `allowQueryDeleted: false`.
 
+On the Prisma adapter, `count=<field>`, `countDistinct` and `having` are
+computed in memory: the matching rows are read with `findMany` first, because
+the adapter's native `aggregate` / `groupBy` path covers only the row count
+(`count=*`) and `sum` / `avg` / `min` / `max`. Narrow the request with filters,
+or use `count=*`, when the table is large.
+
 ---
 
 ## Export / Import
