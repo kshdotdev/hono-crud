@@ -9,7 +9,7 @@ import {
 import type { InferModelRow, MetaInput, OpenAPIRouteSchema } from '../core/types';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
-import { type ModelObject, getSchemaFields } from './types';
+import { getSchemaFields, type ModelObject } from './types';
 
 /**
  * Base endpoint for cloning/duplicating a resource.

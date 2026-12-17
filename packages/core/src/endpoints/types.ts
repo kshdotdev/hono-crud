@@ -1,6 +1,8 @@
 import type { ZodObject, ZodRawShape } from 'zod';
 import { InputValidationException } from '../core/exceptions';
 import type {
+  defineMeta,
+  defineModel,
   FilterCondition,
   FilterConfig,
   FilterOperator,
@@ -13,26 +15,25 @@ import type {
   Model,
   SchemaKeys,
   SortSpec,
-  defineMeta,
-  defineModel,
 } from '../core/types';
 import { isFilterOperator } from '../core/types';
 
 // Re-export core types
 export type {
-  FilterConfig,
+  defineMeta,
+  defineModel,
   FilterCondition,
+  FilterConfig,
   FilterOperator,
   HookMode,
+  InferMeta,
+  InferModel,
   ListFilters,
   ListOptions,
   MetaInput,
   Model,
-  InferModel,
-  InferMeta,
   SchemaKeys,
 };
-export type { defineModel, defineMeta };
 
 // Query-string parsing options for `parseListFilters` (runtime parser input).
 // Distinct from the declarative author-facing list config in `config/index.ts`.
@@ -450,7 +451,9 @@ export function parseListFilters(
   // pagination enabled), ORDER BY is forced to the cursor field ascending —
   // user `sort`/`order` are ignored. Keyset pagination is only correct when
   // rows are ordered by the cursor key, so adapters must never see a
-  // conflicting order_by alongside cursor options.
+  // conflicting order_by alongside cursor options. A `prev` cursor walks the
+  // same order backwards; adapters flip the direction from the decoded token
+  // (see `resolveCursorWindow`), so the contract here stays ascending.
   if (cursorPaginationEnabled && (options.cursor !== undefined || options.limit !== undefined)) {
     options.order_by = cursorField ?? 'id';
     options.order_by_direction = 'asc';

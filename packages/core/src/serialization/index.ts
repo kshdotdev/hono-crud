@@ -1,11 +1,11 @@
 export {
   applyProfile,
   applyProfileToArray,
-  resolveProfile,
-  createSerializer,
   createArraySerializer,
+  createSerializer,
+  resolveProfile,
 } from './serialize';
 export type {
-  SerializationProfile,
   SerializationConfig,
+  SerializationProfile,
 } from './types';

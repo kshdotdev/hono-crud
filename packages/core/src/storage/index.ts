@@ -1,53 +1,49 @@
 // Types
-export type { StorageEnv, StorageMiddlewareConfig } from './types';
 
 // Cross-package storage contracts (owned by core)
 export type {
-  CacheStorage,
   CacheEntry,
   CacheSetOptions,
   CacheStats,
-  RateLimitStorage,
+  CacheStorage,
   FixedWindowEntry,
-  SlidingWindowEntry,
-  RateLimitEntry,
-  IdempotencyStorage,
   IdempotencyEntry,
+  IdempotencyStorage,
+  RateLimitEntry,
+  RateLimitStorage,
+  SlidingWindowEntry,
 } from './contracts';
-
-// Middleware
-export {
-  createStorageMiddleware,
-  createLoggingStorageMiddleware,
-  createAuditStorageMiddleware,
-  createVersioningStorageMiddleware,
-  createAPIKeyStorageMiddleware,
-  createApprovalStorageMiddleware,
-  createCacheStorageMiddleware,
-  createRateLimitStorageMiddleware,
-  createIdempotencyStorageMiddleware,
-} from './middleware';
-
+export type { StorageFeature, StorageFeatureOptions } from './feature';
 // Shared storage-feature helper
 export { createStorageFeature } from './feature';
-export type { StorageFeature, StorageFeatureOptions } from './feature';
+// Helpers
+export {
+  getAPIKeyStorageRequired,
+  getAuditStorageRequired,
+  getLoggingStorageRequired,
+  getStorage,
+  getVersioningStorageRequired,
+  resolveAPIKeyStorage,
+  resolveAuditStorage,
+  resolveLoggingStorage,
+  resolveVersioningStorage,
+} from './helpers';
+export type { MemoryTtlStoreOptions } from './memory-ttl-store';
 
 // Generic TTL Map store composed by the in-memory cache/rate-limit/idempotency backends
 export { MemoryTtlStore } from './memory-ttl-store';
-export type { MemoryTtlStoreOptions } from './memory-ttl-store';
-
-// Helpers
+// Middleware
 export {
-  getStorage,
-  resolveLoggingStorage,
-  resolveAuditStorage,
-  resolveVersioningStorage,
-  resolveAPIKeyStorage,
-  getLoggingStorageRequired,
-  getAuditStorageRequired,
-  getVersioningStorageRequired,
-  getAPIKeyStorageRequired,
-} from './helpers';
-
+  createAPIKeyStorageMiddleware,
+  createApprovalStorageMiddleware,
+  createAuditStorageMiddleware,
+  createCacheStorageMiddleware,
+  createIdempotencyStorageMiddleware,
+  createLoggingStorageMiddleware,
+  createRateLimitStorageMiddleware,
+  createStorageMiddleware,
+  createVersioningStorageMiddleware,
+} from './middleware';
 // Registry
 export { StorageRegistry } from './registry';
+export type { StorageEnv, StorageMiddlewareConfig } from './types';

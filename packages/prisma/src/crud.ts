@@ -1,21 +1,31 @@
 import type { Env } from 'hono';
-import { CreateEndpoint } from 'hono-crud/internal';
-import { ReadEndpoint } from 'hono-crud/internal';
-import { UpdateEndpoint } from 'hono-crud/internal';
-import { DeleteEndpoint } from 'hono-crud/internal';
-import { ListEndpoint } from 'hono-crud/internal';
-import { buildCursorPage, buildIncludeOptions, buildOffsetPageInfo } from 'hono-crud/internal';
-import type { IncludeOptions, ListFilters, MetaInput, PaginatedResult } from 'hono-crud/internal';
-import type { InferModelRow, ModelObject } from 'hono-crud/internal';
+import type {
+  IncludeOptions,
+  InferModelRow,
+  ListFilters,
+  MetaInput,
+  ModelObject,
+  PaginatedResult,
+} from 'hono-crud/internal';
+import {
+  buildCursorPage,
+  buildIncludeOptions,
+  buildOffsetPageInfo,
+  CreateEndpoint,
+  DeleteEndpoint,
+  ListEndpoint,
+  ReadEndpoint,
+  UpdateEndpoint,
+} from 'hono-crud/internal';
 import { getPrismaClient } from './connection';
 import {
-  type PrismaClient,
-  type PrismaModelOperations,
   applySoftDeleteExclusion,
   batchLoadPrismaRelations,
   executePrismaQuery,
   getPrismaModel,
   loadPrismaRelations,
+  type PrismaClient,
+  type PrismaModelOperations,
   runInTransaction,
 } from './helpers';
 
@@ -273,7 +283,7 @@ export abstract class PrismaListEndpoint<
 > extends ListEndpoint<E, M> {
   declare prisma?: PrismaClient;
 
-  /** Cursor pagination is implemented via Prisma's native `cursor` window. */
+  /** Keyset cursor pagination is implemented (both directions, PK tie-break). */
   protected override supportsCursorPagination = true;
 
   protected async getModel(): Promise<PrismaModelOperations<InferModelRow<M['model']>>> {
@@ -307,6 +317,8 @@ export abstract class PrismaListEndpoint<
         limit: queryResult.cursor.limit,
         totalCount: queryResult.totalCount,
         cursorField: this.cursorField || 'id',
+        primaryKeys: this._meta.model.primaryKeys,
+        direction: queryResult.cursor.direction,
         cursorApplied: queryResult.cursor.applied,
       });
       const itemsWithRelations = await batchLoadPrismaRelations(
