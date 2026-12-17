@@ -6,8 +6,8 @@ import type {
   ResponseEnvelopeInfo,
 } from 'hono-crud/internal';
 import {
-  ConfigurationException,
   assertNever,
+  ConfigurationException,
   createInvalidationPattern,
   createRelatedPatterns,
   generateCacheKey,
@@ -42,10 +42,10 @@ function getTableName(self: unknown): string {
 // both. Re-exported here so existing `@hono-crud/cache` imports keep working.
 export {
   cacheStorageRegistry,
-  setCacheStorage,
   getCacheStorage,
   getCacheStorageRequired,
   resolveCacheStorage,
+  setCacheStorage,
 } from 'hono-crud/internal';
 
 // ============================================================================

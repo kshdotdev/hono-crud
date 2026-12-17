@@ -436,6 +436,36 @@ describe('HTTP streaming transport (end-to-end)', () => {
   });
 });
 
+describe('stateless transport', () => {
+  it('answers concurrent requests independently, each with its own server', async () => {
+    const app = buildApp();
+    const mcp = createCrudMcp(app, serverInfo);
+    mcp.resource('/users', endpoints);
+    app.all('/mcp', mcp.handler());
+
+    const post = (body: unknown) =>
+      app.request('/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(body),
+      });
+
+    const ids = [11, 12, 13, 14, 15];
+    const responses = await Promise.all(
+      ids.map((id) => post({ jsonrpc: '2.0', id, method: 'tools/list' })),
+    );
+    for (const [i, res] of responses.entries()) {
+      expect(res.status).toBe(200);
+      const msgs = messages(await res.text());
+      expect(msgs.map((m) => m.id)).toEqual([ids[i]]);
+      expect(msgs[0]?.result?.tools?.length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe('auto-discovery', () => {
   it('auto-registers every registerCrud resource without per-resource calls', async () => {
     const app = buildAppUsersPosts();

@@ -390,13 +390,16 @@ export function registerEncryptionCells(descriptor: AdapterDescriptor, ctx: CtxG
 
   test('single delete audits the PLAINTEXT previous record under encryption', async () => {
     const { app, inspectAudit } = ctx();
-    if (!inspectAudit) throw new Error('inspectAudit must be present on an encryptedHistoryAudit leg');
+    if (!inspectAudit)
+      throw new Error('inspectAudit must be present on an encryptedHistoryAudit leg');
     const seeded = await seedEncrypted(ctx);
     await settle();
     expect((await app.request(`${BASE}/${seeded.id}`, { method: 'DELETE' })).status).toBe(200);
     await settle();
 
-    const del = (await inspectAudit()).find((e) => e.action === 'delete' && e.recordId === seeded.id);
+    const del = (await inspectAudit()).find(
+      (e) => e.action === 'delete' && e.recordId === seeded.id,
+    );
     expect(del).toBeDefined();
     // The audited pre-mutation snapshot is plaintext, never the { ct, iv, v } envelope.
     expect(del?.previousRecord?.secret).toBe(PLAINTEXT);
