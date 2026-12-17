@@ -5,9 +5,9 @@ import { defaultDescription, defaultNaming, resolveAnnotations } from './config'
 import {
   DEFAULT_FORWARD_HEADERS,
   type DispatchTarget,
+  dispatch,
   type ForwardHeaders,
   type ToolCallResult,
-  dispatch,
   toToolResult,
 } from './dispatch';
 import { buildInputShape, buildOutputShape, extractRequestPlan } from './schema';

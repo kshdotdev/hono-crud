@@ -255,9 +255,10 @@ export interface ListEnvelope<T> {
 }
 
 /**
- * Cursor-mode pagination metadata (keyset walks, next-only / Stripe-style).
- * Exact shape pinned by the cursor-pagination cell: `page` is always 0, no
- * `total_pages`, no `prev_cursor` — `next_cursor` only while more rows exist.
+ * Cursor-mode pagination metadata (bidirectional keyset walks). Exact shape
+ * pinned by the cursor-pagination cell: `page` is always 0, no
+ * `total_pages`; `next_cursor` only while rows exist after the page and
+ * `prev_cursor` only while rows exist before it.
  */
 export interface CursorResultInfo {
   page: 0;
@@ -266,6 +267,7 @@ export interface CursorResultInfo {
   has_next_page: boolean;
   has_prev_page: boolean;
   next_cursor?: string;
+  prev_cursor?: string;
 }
 
 export interface CursorListEnvelope<T> {

@@ -7,8 +7,8 @@ import {
   type ResponseEnvelope,
   type ResponseEnvelopeInfo,
   type RouteOptions,
-  type ValidatedData,
   readResponseEnvelope,
+  type ValidatedData,
 } from './types';
 
 type ValidationTarget = 'json' | 'form' | 'query' | 'param';

@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [20, 22]
+        node-version: [22, 24]
 
     services:
       postgres:
@@ -44,6 +44,13 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Changesets are patch-only
+        run: |
+          if grep -lE "^'[^']+': (minor|major)$" .changeset/*.md; then
+            echo "Changesets must be patch (see Versioning Doctrine in CLAUDE.md)." >&2
+            exit 1
+          fi
 
       - name: Lint
         run: pnpm lint

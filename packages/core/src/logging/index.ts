@@ -1,27 +1,4 @@
 // Types
-export type {
-  LogLevel,
-  RequestLogEntry,
-  ResponseLogEntry,
-  LogEntry,
-  LogQueryOptions,
-  LoggingStorage,
-  PathPattern,
-  RedactField,
-  RequestBodyConfig,
-  ResponseBodyConfig,
-  LoggingConfig,
-  LoggingEnv,
-} from './types';
-
-// Utilities (logging-owned)
-export {
-  extractHeaders,
-  extractQuery,
-  isAllowedContentType,
-  shouldExcludePath,
-  truncateBody,
-} from './utils';
 
 // Shared canonical helpers, re-exported so every name this barrel has
 // always offered keeps resolving. `extractClientIp`/`extractUserId` are
@@ -33,19 +10,39 @@ export {
   getClientIp as extractClientIp,
   getUserId as extractUserId,
 } from '../utils/request-info';
-
 // Middleware + storage feature (set/get/getRequired/resolve quartet + registry)
 export {
   createLoggingMiddleware,
-  loggingStorageRegistry,
-  setLoggingStorage,
   getLoggingStorage,
   getLoggingStorageRequired,
-  resolveLoggingStorage,
   getRequestId,
   getRequestStartTime,
+  loggingStorageRegistry,
+  resolveLoggingStorage,
+  setLoggingStorage,
 } from './middleware';
-
+export type { MemoryLoggingStorageOptions } from './storage/memory';
 // Storage implementations
 export { MemoryLoggingStorage } from './storage/memory';
-export type { MemoryLoggingStorageOptions } from './storage/memory';
+export type {
+  LogEntry,
+  LoggingConfig,
+  LoggingEnv,
+  LoggingStorage,
+  LogLevel,
+  LogQueryOptions,
+  PathPattern,
+  RedactField,
+  RequestBodyConfig,
+  RequestLogEntry,
+  ResponseBodyConfig,
+  ResponseLogEntry,
+} from './types';
+// Utilities (logging-owned)
+export {
+  extractHeaders,
+  extractQuery,
+  isAllowedContentType,
+  shouldExcludePath,
+  truncateBody,
+} from './utils';

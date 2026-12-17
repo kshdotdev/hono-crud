@@ -1,36 +1,39 @@
 import type { Env } from 'hono';
-import { UpsertEndpoint } from 'hono-crud/internal';
-import { BulkPatchEndpoint } from 'hono-crud/internal';
-import { CloneEndpoint } from 'hono-crud/internal';
-import {
-  VersionCompareEndpoint,
-  VersionHistoryEndpoint,
-  VersionReadEndpoint,
-  VersionRollbackEndpoint,
-} from 'hono-crud/internal';
-import { AggregateEndpoint, computeAggregations, orderAndPageGroups } from 'hono-crud/internal';
-import { buildIncludeOptions, buildOffsetPageInfo } from 'hono-crud/internal';
-import { isFilterOperator } from 'hono-crud/internal';
-import { NotFoundException } from 'hono-crud/internal';
-import { SearchEndpoint, searchInMemory } from 'hono-crud/internal';
-import { ExportEndpoint } from 'hono-crud/internal';
-import { ImportEndpoint } from 'hono-crud/internal';
 import type {
   AggregateField,
   AggregateOptions,
   AggregateResult,
   FilterCondition,
+  InferModelRow,
   ListFilters,
   MetaInput,
+  ModelObject,
   PaginatedResult,
   SearchOptions,
   SearchResult,
 } from 'hono-crud/internal';
-import type { InferModelRow, ModelObject } from 'hono-crud/internal';
+import {
+  AggregateEndpoint,
+  BulkPatchEndpoint,
+  buildIncludeOptions,
+  buildOffsetPageInfo,
+  CloneEndpoint,
+  computeAggregations,
+  ExportEndpoint,
+  ImportEndpoint,
+  isFilterOperator,
+  NotFoundException,
+  orderAndPageGroups,
+  SearchEndpoint,
+  searchInMemory,
+  UpsertEndpoint,
+  VersionCompareEndpoint,
+  VersionHistoryEndpoint,
+  VersionReadEndpoint,
+  VersionRollbackEndpoint,
+} from 'hono-crud/internal';
 import { getPrismaClient } from './connection';
 import {
-  type PrismaClient,
-  type PrismaModelOperations,
   applySoftDeleteExclusion,
   batchLoadPrismaRelations,
   buildPrismaOrderBy,
@@ -39,6 +42,8 @@ import {
   executePrismaQuery,
   findByUpsertKeys,
   getPrismaModel,
+  type PrismaClient,
+  type PrismaModelOperations,
 } from './helpers';
 
 /**
@@ -756,7 +761,7 @@ export abstract class PrismaAggregateEndpoint<
       }
 
       return { values, groups: [] };
-    } catch (error) {
+    } catch {
       // Fall back to in-memory computation if native aggregation fails
       const records = await model.findMany({ where });
       return computeAggregations(records, options);
@@ -860,7 +865,7 @@ export abstract class PrismaAggregateEndpoint<
       // Native groupBy returns every group unordered; apply orderBy / limit /
       // offset exactly as the in-memory path does.
       return { values, ...orderAndPageGroups(groups, options) };
-    } catch (error) {
+    } catch {
       // Fall back to in-memory computation if native groupBy fails
       const records = await model.findMany({ where });
       return computeAggregations(records, options);

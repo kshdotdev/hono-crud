@@ -158,6 +158,23 @@ const withQuery: ListRequest = { query: { page: '2', per_page: '5', order: 'desc
 // @ts-expect-error - order is a closed enum
 const badOrder: ListRequest = { query: { order: 'sideways' } };
 
+// Cursor walks: both cursors come back on result_info and either one is sent
+// back as `cursor` (with `limit` as the page size).
+const cursorPage: ListResponse = {
+  success: true,
+  result: [],
+  result_info: {
+    page: 0,
+    per_page: 10,
+    has_next_page: true,
+    has_prev_page: true,
+    next_cursor: 'n',
+    prev_cursor: 'p',
+  },
+};
+const prevCursor: string | undefined = cursorPage.result_info.prev_cursor;
+const cursorQuery: ListRequest = { query: { cursor: prevCursor, limit: '10' } };
+
 // ---- create -----------------------------------------------------------------
 
 type CreateBody = InferRequestType<typeof client.widgets.$post>['json'];
@@ -313,12 +330,16 @@ const boundClient = hc<typeof bound>('http://localhost');
 type BoundOk = InferResponseType<typeof boundClient.bound.$get, 200>;
 const boundOk: BoundOk = { x: '1' };
 type BoundMissing = InferResponseType<typeof boundClient.bound.$get, 404>;
-const boundMissing: BoundMissing = { success: false, error: { code: 'NOT_FOUND', message: 'nope' } };
+const boundMissing: BoundMissing = {
+  success: false,
+  error: { code: 'NOT_FOUND', message: 'nope' },
+};
 
 export {
   boundOk,
   boundMissing,
   listOk,
+  cursorQuery,
   rowWithIso,
   rowWithDate,
   noQuery,
