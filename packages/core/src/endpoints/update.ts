@@ -17,7 +17,7 @@ import type {
 import { generateETag, matchesIfMatch } from '../utils/etag';
 import { CrudEndpoint } from './base';
 import { errorResponseSchema, mergeRouteSchema } from './responses';
-import { type ModelObject, getSchemaFields } from './types';
+import { getSchemaFields, type ModelObject } from './types';
 
 /**
  * Base endpoint for updating resources.

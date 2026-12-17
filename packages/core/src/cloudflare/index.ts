@@ -34,17 +34,19 @@ export interface KVNamespace {
   get(key: string, options: { type: 'json' }): Promise<unknown>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
-  list(options?: {
-    prefix?: string;
-    limit?: number;
-    cursor?: string;
-  }): Promise<{
+  list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
     keys: Array<{ name: string; expiration?: number }>;
     list_complete: boolean;
     cursor?: string;
   }>;
 }
 
+/**
+ * Type of the `waitUntil` function available on Workers execution context.
+ * Extends the lifetime of the event past the response. Re-exported from
+ * `utils/wait-until`, the single source of truth.
+ */
+export type { WaitUntil } from '../utils/wait-until';
 /**
  * Extracts the bound `executionCtx.waitUntil` from a Hono context, returning
  * `undefined` (rather than throwing) when no execution context is available —
@@ -68,8 +70,6 @@ export interface KVNamespace {
  * });
  * ```
  */
-export { getWaitUntil } from '../utils/wait-until';
-
 /**
  * Background work that outlives the response, on every runtime: hands the
  * promise to `executionCtx.waitUntil` on Workers (the only way pending work
@@ -87,14 +87,7 @@ export { getWaitUntil } from '../utils/wait-until';
  * });
  * ```
  */
-export { createAfterResponse, runAfterResponse } from '../utils/wait-until';
-
-/**
- * Type of the `waitUntil` function available on Workers execution context.
- * Extends the lifetime of the event past the response. Re-exported from
- * `utils/wait-until`, the single source of truth.
- */
-export type { WaitUntil } from '../utils/wait-until';
+export { createAfterResponse, getWaitUntil, runAfterResponse } from '../utils/wait-until';
 
 /**
  * Hono environment type for Cloudflare Workers.

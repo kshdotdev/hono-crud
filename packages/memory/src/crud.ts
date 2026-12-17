@@ -1,26 +1,28 @@
 import type { Env } from 'hono';
-import { CreateEndpoint } from 'hono-crud/internal';
-import { ReadEndpoint } from 'hono-crud/internal';
-import { UpdateEndpoint } from 'hono-crud/internal';
-import { DeleteEndpoint } from 'hono-crud/internal';
-import { ListEndpoint } from 'hono-crud/internal';
-import { RestoreEndpoint } from 'hono-crud/internal';
-import {
-  buildCursorPage,
-  buildIncludeOptions,
-  buildOffsetPageInfo,
-  decodeCursor,
-} from 'hono-crud/internal';
 import type {
   IncludeOptions,
+  InferModelRow,
   ListFilters,
   MetaInput,
+  ModelObject,
   NestedUpdateInput,
   NestedWriteResult,
   PaginatedResult,
   RelationConfig,
 } from 'hono-crud/internal';
-import type { InferModelRow, ModelObject } from 'hono-crud/internal';
+import {
+  buildCursorPage,
+  buildIncludeOptions,
+  buildOffsetPageInfo,
+  CreateEndpoint,
+  DeleteEndpoint,
+  isPastCursor,
+  ListEndpoint,
+  ReadEndpoint,
+  RestoreEndpoint,
+  resolveCursorWindow,
+  UpdateEndpoint,
+} from 'hono-crud/internal';
 import { getStore, loadRelations, queryMemoryStore } from './helpers';
 import { isVisible } from './visibility';
 
@@ -483,34 +485,43 @@ export abstract class MemoryListEndpoint<
         M['model']
       >;
 
-    // Keyset cursor pagination (next-only). `cursor`/`limit` options only
-    // exist when cursor pagination is enabled AND supported; rows are already
-    // ordered by the cursor field ascending — core forces `order_by` during a
-    // cursor walk.
+    // Keyset cursor pagination (both directions). `cursor`/`limit` options
+    // only exist when cursor pagination is enabled AND supported; rows are
+    // already ordered ascending by the cursor field, then the primary key —
+    // core forces `order_by` during a cursor walk.
     if (filters.options.cursor !== undefined || filters.options.limit !== undefined) {
       const cursorField = this.cursorField || 'id';
-      const limit = filters.options.limit || filters.options.per_page || this.defaultPerPage;
-      const decoded = filters.options.cursor ? decodeCursor(filters.options.cursor) : null;
+      const primaryKeys = this._meta.model.primaryKeys;
+      const window = resolveCursorWindow({
+        cursor: filters.options.cursor,
+        limit: filters.options.limit,
+        perPage: filters.options.per_page,
+        defaultPerPage: this.defaultPerPage,
+        cursorField,
+        primaryKeys,
+      });
+      const { cursor, keyFields, limit, direction } = window;
 
-      // Strictly-after-the-boundary keyset window (the memory equivalent of
-      // `WHERE cursorField > decoded`, tolerant of a deleted boundary row).
-      // An invalid cursor starts from the beginning, matching the SQL
-      // adapters. Numeric cursor fields compare numerically; everything else
-      // compares as strings.
+      // Strictly-past-the-boundary keyset window (the memory equivalent of
+      // the SQL adapters' lexicographic WHERE, tolerant of a deleted boundary
+      // row). An invalid cursor starts from the beginning. A `prev` walk
+      // reads the rows before the boundary nearest-first (descending).
+      const ordered = direction === 'prev' ? [...items].reverse() : items;
       const windowItems =
-        decoded === null
-          ? items
-          : items.filter((item) => {
-              const value = (item as Record<string, unknown>)[cursorField];
-              return typeof value === 'number' ? value > Number(decoded) : String(value) > decoded;
-            });
+        cursor === null
+          ? ordered
+          : ordered.filter((item) =>
+              isPastCursor(item as Record<string, unknown>, keyFields, cursor),
+            );
 
       const { items: pageItems, result_info } = buildCursorPage({
         rows: windowItems.slice(0, limit + 1),
         limit,
         totalCount,
         cursorField,
-        cursorApplied: decoded !== null,
+        primaryKeys,
+        direction,
+        cursorApplied: cursor !== null,
       });
 
       return { result: pageItems.map(loadItemRelations), result_info };

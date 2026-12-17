@@ -192,6 +192,16 @@ available on Workers); D1 has no `gen_random_uuid()`.
 - **Objects cannot be bound.** See the column table above; an encrypted or
   JSON-valued field needs a `text({ mode: 'json' })` column.
 
+## Full-text search
+
+D1 includes SQLite's FTS5. `defineFts5Index()` from `@hono-crud/drizzle`
+generates the virtual table, the sync triggers and a rebuild as migration
+statements, and `DrizzleSearchEndpoint` ranks matches with `bm25()` when
+given the index (`protected fts5 = index`). See
+[FTS5 in Advanced Features](./advanced-features.md#sqlite--cloudflare-d1-fts5).
+Virtual tables block `wrangler d1 export`: drop the index first, then
+recreate it.
+
 ## KV caveats
 
 - TTLs are floored to **60 seconds** by the platform; `KVCacheStorage` keeps
@@ -249,29 +259,34 @@ app.route(
 
 ## Sessions from an external auth library
 
-Map the session your auth library resolves (Better Auth, Lucia, …) onto the
-auth context once, and every guard, audit `userId` and policy works:
+Map the session your auth library resolves (better-auth, Lucia, …) onto the
+auth context with `createSessionAuthMiddleware`, and every guard, audit
+`userId` and policy works. `getSession` runs per request, so it can reach
+`c.env` bindings:
 
 ```ts
-import { requireRoles, setAuthContext } from 'hono-crud/auth';
-import { UnauthorizedException } from 'hono-crud';
+import { createSessionAuthMiddleware, requireRoles } from 'hono-crud/auth';
 
-// Your auth library's session lookup (Better Auth: `auth.api.getSession({ headers })`).
-declare function resolveSession(headers: Headers): Promise<{ userId: string; role: string } | null>;
+// Your auth library's session lookup (better-auth: `createAuth(env).api.getSession({ headers })`).
+declare function resolveSession(env: Bindings, headers: Headers): Promise<{ userId: string; role: string } | null>;
 
-app.use('/api/*', async (c, next) => {
-  const session = await resolveSession(c.req.raw.headers); // your auth library
-  if (!session) throw new UnauthorizedException('Not authenticated');
-  setAuthContext(c, { id: session.userId, roles: [session.role] }, 'session');
-  await next();
-});
+app.use(
+  '/api/*',
+  createSessionAuthMiddleware<Env, { userId: string; role: string }>({
+    getSession: (c) => resolveSession(c.env, c.req.raw.headers),
+    toUser: (session) => ({ id: session.userId, roles: session.role.split(',') }),
+  }),
+);
 
 registerCrud(app, '/api/admin/tasks', { list: Tasks.List }, { middlewares: [requireRoles('admin')] });
 ```
 
+See [Authentication](./authentication.md#sessions-from-an-external-auth-library)
+for the options and a full better-auth setup.
+
 ## Testing
 
-`@cloudflare/vitest-pool-workers` runs the suite inside miniflare with real
+`@cloudflare/vitest-plugin` (formerly `@cloudflare/vitest-pool-workers`) runs the suite inside miniflare with real
 D1/KV/R2 bindings — see this repository's `vitest.config.workers.ts` and
 `tests/workers/`. Apply your migrations in a setup file with
 `applyD1Migrations` from `cloudflare:test`, then drive the app through

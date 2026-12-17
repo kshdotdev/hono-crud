@@ -1,5 +1,5 @@
-import { Hono } from 'hono';
 import type { Context, Env } from 'hono';
+import { Hono } from 'hono';
 import type { HealthCheck, HealthCheckResult, HealthConfig, HealthResponse } from './types';
 
 /**
