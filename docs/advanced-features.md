@@ -678,7 +678,11 @@ the matching rows are read with `findMany` first, because Prisma's `aggregate`
 / `groupBy` has no distinct count and the adapter does not translate `having`.
 Narrow such a request with filters when the table is large. Everything else
 (`count=*`, `count=<field>`, `sum`, `avg`, `min`, `max`, grouped or not) is
-computed by the database.
+computed by the database; grouped results are then ordered and paged in
+memory, and if the database call fails the adapter falls back to reading the
+rows. A `count=<field>` request is also answered from rows when its result
+holds a BigInt (a BigInt group key, or `sum` / `min` / `max` over a BigInt
+column), which a JSON response cannot carry.
 
 ---
 

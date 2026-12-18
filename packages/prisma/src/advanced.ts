@@ -568,6 +568,30 @@ function namedCountFields(countFields: string[]): string[] {
 }
 
 /**
+ * Whether a request that counts fields by name must still be answered from
+ * rows, because the native mapping would answer it differently:
+ * - an aggregation carries a custom `alias`, which the native mapping ignores
+ *   (it names every value by operation and field);
+ * - a counted name starts with `_`. No Prisma field does, and `_all` is the
+ *   key under which Prisma's `_count` reports the row count.
+ */
+function fieldCountNeedsRows(aggregations: AggregateField[]): boolean {
+  const counted = aggregations.filter((agg) => agg.operation === 'count' && agg.field !== '*');
+  if (counted.length === 0) {
+    return false;
+  }
+  return (
+    counted.some((agg) => agg.field.startsWith('_')) ||
+    aggregations.some((agg) => Boolean(agg.alias))
+  );
+}
+
+/** Whether any value is a `bigint`, which a JSON response cannot carry. */
+function hasBigInt(record: Record<string, unknown>): boolean {
+  return Object.values(record).some((value) => typeof value === 'bigint');
+}
+
+/**
  * The `_count` argument for a request that counts fields by name:
  * `{ _all: true, <field>: true }`. Prisma reports the row count under `_all`
  * and, under each field, how many rows hold a non-null value for it, in
@@ -610,7 +634,8 @@ function readFieldCounts(
  *
  * `count=*`, `count=<field>`, `sum`, `avg`, `min` and `max` run in the database
  * (`aggregate` / `groupBy`). `countDistinct` and `having` read the matching
- * rows and compute in memory.
+ * rows and compute in memory, and so does a `count=<field>` request with a
+ * custom alias or a BigInt in its result.
  */
 export abstract class PrismaAggregateEndpoint<
   E extends Env = Env,
@@ -692,10 +717,16 @@ export abstract class PrismaAggregateEndpoint<
     const where = await this.buildAggregateWhere(options);
 
     // Fall back to in-memory computation if native aggregation is disabled,
-    // for HAVING clauses (not supported by Prisma aggregate), and for
-    // countDistinct, which Prisma's aggregate / groupBy cannot express.
+    // for HAVING clauses (not supported by Prisma aggregate), for
+    // countDistinct, which Prisma's aggregate / groupBy cannot express, and
+    // for a field count the native mapping would answer differently.
     const hasCountDistinct = options.aggregations.some((agg) => agg.operation === 'countDistinct');
-    if (!this.useNativeAggregation || options.having || hasCountDistinct) {
+    if (
+      !this.useNativeAggregation ||
+      options.having ||
+      hasCountDistinct ||
+      fieldCountNeedsRows(options.aggregations)
+    ) {
       const records = await model.findMany({ where });
       return computeAggregations(records, options);
     }
@@ -810,9 +841,18 @@ export abstract class PrismaAggregateEndpoint<
         }
       }
 
-      // A field-count request keeps the envelope the in-memory path gives it on
-      // every adapter: `values` alone.
-      return countedFields.length ? { values } : { values, groups: [] };
+      if (countedFields.length) {
+        // JSON cannot carry a bigint (`sum` / `min` / `max` over a BigInt
+        // column). Before field counts ran in the database such a request was
+        // answered from rows, which never yields one: keep answering it so.
+        if (hasBigInt(values)) {
+          return computeAggregations(await model.findMany({ where }), options);
+        }
+        // A field-count request keeps the envelope the in-memory path gives it
+        // on every adapter: `values` alone.
+        return { values };
+      }
+      return { values, groups: [] };
     } catch {
       // Fall back to in-memory computation if native aggregation fails
       const records = await model.findMany({ where });
@@ -922,6 +962,13 @@ export abstract class PrismaAggregateEndpoint<
       // A field-count request keeps the envelope the in-memory path gives it on
       // every adapter: the groups, with no overall row count it did not ask for.
       if (countedFields.length) {
+        // JSON cannot carry a bigint (a BigInt group key, or `sum` / `min` /
+        // `max` over a BigInt column). Before field counts ran in the database
+        // such a request was answered from rows, which never yields one: keep
+        // answering it so.
+        if (groups.some((group) => hasBigInt(group.key) || hasBigInt(group.values))) {
+          return computeAggregations(await model.findMany({ where }), options);
+        }
         return page;
       }
 

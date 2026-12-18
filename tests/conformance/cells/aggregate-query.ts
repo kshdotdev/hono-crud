@@ -17,6 +17,9 @@
  *   carries the requested aliases and nothing else (the row `count` only for
  *   `count=*`), as `values` when ungrouped and as `groups` + `totalGroups`
  *   when grouped;
+ * - `?count=_all` counts a field of that name like any other unknown field
+ *   (0), never the rows: `_all` is where prisma's `_count` reports the row
+ *   count, so it must not be selected as a field;
  * - a leg whose `aggregateFieldCounts` capability is 'native' (prisma) counts
  *   fields in the database and never reads the rows; it also returns a
  *   numeric group key as a number where the 'in-memory' legs return a string,
@@ -151,6 +154,14 @@ export function registerAggregateQueryCells(descriptor: AdapterDescriptor, ctx: 
     expect(await aggregate('count=age&max=age')).toEqual({
       values: { countAge: 7, maxAge: 50 },
     });
+  });
+
+  test('aggregate: ?count=_all counts a field of that name (there is none), not the rows', async () => {
+    await seedNullableAges(ctx().app);
+
+    // A leg that passed `_all` to prisma's `_count` as a field would answer 8.
+    expect(await aggregate('count=_all')).toEqual({ values: { count_all: 0 } });
+    expect(await aggregate('count=_all&count=*')).toEqual({ values: { count_all: 0, count: 8 } });
   });
 
   // Ages group as 22, 28 (three rows), 35, 40, 50 and null (one row): six
