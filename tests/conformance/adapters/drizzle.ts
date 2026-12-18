@@ -916,6 +916,9 @@ export const drizzleConformance: AdapterDescriptor = {
     // enc leg), so decrypt-on-return and per-record `bulk_patched` events work.
     bulkPatchReturnsRecords: true,
     versionHistory: true,
+    // The drizzle aggregate endpoint selects the matching rows and hands them
+    // to core's `computeAggregations`.
+    aggregateFieldCounts: 'in-memory',
   },
   tenant: {
     field: 'tenantId',

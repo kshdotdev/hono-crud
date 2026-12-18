@@ -1122,6 +1122,238 @@ describe('Prisma Adapter', () => {
     });
   });
 
+  describe('Aggregate native field counts', () => {
+    const ItemModel = defineModel({
+      tableName: 'items',
+      schema: z.object({
+        id: z.string(),
+        role: z.string(),
+        age: z.number().nullable(),
+      }),
+      primaryKeys: ['id'],
+    });
+
+    // A delegate with native `aggregate` / `groupBy`. The shared mock has
+    // neither, so it only exercises the in-memory fallback. `findMany` is a
+    // spy: a call means the request was computed in memory.
+    function nativeEndpoint(native: { aggregate?: unknown; groupBy?: unknown[] }) {
+      const delegate = {
+        create: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([
+          { id: '1', role: 'user', age: 30 },
+          { id: '2', role: 'guest', age: null },
+        ]),
+        aggregate: vi.fn().mockResolvedValue(native.aggregate),
+        groupBy: vi.fn().mockResolvedValue(native.groupBy),
+      };
+      class ItemAggregate extends PrismaAggregateEndpoint {
+        _meta = { model: ItemModel };
+        prisma = { item: delegate } as unknown as PrismaClientShape;
+      }
+      return { endpoint: new ItemAggregate(), delegate };
+    }
+
+    it('selects the named field in _count and returns only count<Field>', async () => {
+      const { endpoint, delegate } = nativeEndpoint({ aggregate: { _count: { _all: 8, age: 6 } } });
+
+      const result = await endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: 'age' }],
+      });
+
+      expect(delegate.aggregate).toHaveBeenCalledWith({
+        where: {},
+        _count: { _all: true, age: true },
+      });
+      expect(result).toEqual({ values: { countAge: 6 } });
+      expect(delegate.findMany).not.toHaveBeenCalled();
+    });
+
+    it('adds the row count only when count=* is requested with the field', async () => {
+      const { endpoint } = nativeEndpoint({
+        aggregate: { _count: { _all: 8, age: 6, role: 8 }, _avg: { age: 31.5 } },
+      });
+
+      const result = await endpoint.aggregate({
+        aggregations: [
+          { operation: 'count', field: 'age' },
+          { operation: 'count', field: '*' },
+          { operation: 'count', field: 'role' },
+          { operation: 'avg', field: 'age' },
+        ],
+      });
+
+      expect(result).toEqual({ values: { countAge: 6, count: 8, countRole: 8, avgAge: 31.5 } });
+    });
+
+    it('counts fields per group natively and sorts by the native count', async () => {
+      const { endpoint, delegate } = nativeEndpoint({
+        groupBy: [
+          { age: 30, _count: { _all: 3, role: 2 }, _avg: { age: 30 } },
+          { age: null, _count: { _all: 2, role: 2 }, _avg: { age: null } },
+          { age: 41, _count: { _all: 5, role: 4 }, _avg: { age: 41 } },
+        ],
+      });
+
+      const result = await endpoint.aggregate({
+        aggregations: [
+          { operation: 'count', field: 'role' },
+          { operation: 'avg', field: 'age' },
+        ],
+        groupBy: ['age'],
+        orderBy: 'countRole',
+        orderDirection: 'desc',
+        limit: 2,
+      });
+
+      expect(delegate.groupBy).toHaveBeenCalledWith({
+        by: ['age'],
+        where: {},
+        _count: { _all: true, role: true },
+        _avg: { age: true },
+      });
+      // Exactly the requested aliases per group, group keys in their column
+      // type, and no overall row count beside the groups.
+      expect(result).toEqual({
+        groups: [
+          { key: { age: 41 }, values: { countRole: 4, avgAge: 41 } },
+          { key: { age: 30 }, values: { countRole: 2, avgAge: 30 } },
+        ],
+        totalGroups: 3,
+      });
+      expect(delegate.findMany).not.toHaveBeenCalled();
+    });
+
+    it('leaves requests without a field count unchanged, row count included', async () => {
+      const ungrouped = nativeEndpoint({ aggregate: { _count: 8, _sum: { age: 240 } } });
+      const sumOnly = await ungrouped.endpoint.aggregate({
+        aggregations: [{ operation: 'sum', field: 'age' }],
+      });
+      expect(ungrouped.delegate.aggregate).toHaveBeenCalledWith({
+        where: {},
+        _count: true,
+        _sum: { age: true },
+      });
+      expect(JSON.stringify(sumOnly)).toBe('{"values":{"count":8,"sumAge":240},"groups":[]}');
+
+      const grouped = nativeEndpoint({
+        groupBy: [
+          { role: 'user', _count: 3 },
+          { role: 'guest', _count: 5 },
+        ],
+      });
+      const byRole = await grouped.endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: '*' }],
+        groupBy: ['role'],
+      });
+      expect(grouped.delegate.groupBy).toHaveBeenCalledWith({
+        by: ['role'],
+        where: {},
+        _count: true,
+      });
+      expect(JSON.stringify(byRole)).toBe(
+        '{"values":{"count":8},"groups":[{"key":{"role":"user"},"values":{"count":3}},{"key":{"role":"guest"},"values":{"count":5}}],"totalGroups":2}',
+      );
+    });
+
+    it('still computes countDistinct and having in memory', async () => {
+      const distinct = nativeEndpoint({});
+      const distinctResult = await distinct.endpoint.aggregate({
+        aggregations: [
+          { operation: 'count', field: 'age' },
+          { operation: 'countDistinct', field: 'role' },
+        ],
+      });
+      expect(distinctResult).toEqual({ values: { countAge: 1, countDistinctRole: 2 } });
+      expect(distinct.delegate.findMany).toHaveBeenCalledTimes(1);
+      expect(distinct.delegate.aggregate).not.toHaveBeenCalled();
+
+      const having = nativeEndpoint({});
+      await having.endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: 'age' }],
+        groupBy: ['role'],
+        having: { countAge: { gte: 1 } },
+      });
+      expect(having.delegate.findMany).toHaveBeenCalledTimes(1);
+      expect(having.delegate.groupBy).not.toHaveBeenCalled();
+    });
+
+    it('answers a field count that carries an alias from rows, alias kept', async () => {
+      // The native mapping names every value by operation and field, so an
+      // aliased request stays on the path that honours the alias.
+      const counted = nativeEndpoint({ aggregate: { _count: { _all: 8, age: 6 } } });
+      const countedResult = await counted.endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: 'age', alias: 'withAge' }],
+      });
+      expect(countedResult).toEqual({ values: { withAge: 1 } });
+      expect(counted.delegate.aggregate).not.toHaveBeenCalled();
+      expect(counted.delegate.findMany).toHaveBeenCalledTimes(1);
+
+      const summed = nativeEndpoint({
+        aggregate: { _count: { _all: 8, age: 6 }, _sum: { age: 240 } },
+      });
+      const summedResult = await summed.endpoint.aggregate({
+        aggregations: [
+          { operation: 'count', field: 'age' },
+          { operation: 'sum', field: 'age', alias: 'totalAge' },
+        ],
+      });
+      expect(summedResult).toEqual({ values: { countAge: 1, totalAge: 30 } });
+      expect(summed.delegate.aggregate).not.toHaveBeenCalled();
+    });
+
+    it('answers a count of a name no Prisma field can have from rows', async () => {
+      // `_all` is where Prisma's `_count` reports the row count: selecting it
+      // as a field would report every row for a column that does not exist.
+      const reserved = nativeEndpoint({ aggregate: { _count: { _all: 8 } } });
+      const reservedResult = await reserved.endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: '_all' }],
+      });
+      expect(reservedResult).toEqual({ values: { count_all: 0 } });
+      expect(reserved.delegate.aggregate).not.toHaveBeenCalled();
+
+      const inherited = nativeEndpoint({ aggregate: { _count: { _all: 8 } } });
+      const inheritedResult = await inherited.endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: '__proto__' }],
+      });
+      expect(typeof inheritedResult.values?.count__proto__).toBe('number');
+      expect(inherited.delegate.aggregate).not.toHaveBeenCalled();
+    });
+
+    it('answers a field count from rows when the native result holds a bigint', async () => {
+      // A bigint cannot go into a JSON response. Rows never yield one: group
+      // keys become strings and only numbers are summed or compared.
+      const grouped = nativeEndpoint({
+        groupBy: [{ ownerId: BigInt(7), _count: { _all: 2, age: 1 } }],
+      });
+      grouped.delegate.findMany.mockResolvedValue([
+        { id: '1', role: 'user', age: 30, ownerId: BigInt(7) },
+        { id: '2', role: 'guest', age: null, ownerId: BigInt(7) },
+      ]);
+      const byOwner = await grouped.endpoint.aggregate({
+        aggregations: [{ operation: 'count', field: 'age' }],
+        groupBy: ['ownerId'],
+      });
+      expect(grouped.delegate.groupBy).toHaveBeenCalledTimes(1);
+      expect(byOwner).toEqual({
+        groups: [{ key: { ownerId: '7' }, values: { countAge: 1 } }],
+        totalGroups: 1,
+      });
+      expect(JSON.stringify(byOwner)).toContain('"ownerId":"7"');
+
+      const ungrouped = nativeEndpoint({
+        aggregate: { _count: { _all: 2, age: 1 }, _max: { views: BigInt(9) } },
+      });
+      const maxViews = await ungrouped.endpoint.aggregate({
+        aggregations: [
+          { operation: 'count', field: 'age' },
+          { operation: 'max', field: 'views' },
+        ],
+      });
+      expect(maxViews).toEqual({ values: { countAge: 1, maxViews: null } });
+      expect(ungrouped.delegate.findMany).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('Aggregate operator-syntax filters', () => {
     beforeEach(() => {
       postStorage.push(

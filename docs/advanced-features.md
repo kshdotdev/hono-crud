@@ -673,11 +673,16 @@ field type like list filters, so `?role=admn` on an enum field is
 `400 VALIDATION_ERROR`, and query keys that aren't filterable fields are
 ignored.
 
-On the Prisma adapter, `count=<field>`, `countDistinct` and `having` are
-computed in memory: the matching rows are read with `findMany` first, because
-the adapter's native `aggregate` / `groupBy` path covers only the row count
-(`count=*`) and `sum` / `avg` / `min` / `max`. Narrow the request with filters,
-or use `count=*`, when the table is large.
+On the Prisma adapter, `countDistinct` and `having` are computed in memory:
+the matching rows are read with `findMany` first, because Prisma's `aggregate`
+/ `groupBy` has no distinct count and the adapter does not translate `having`.
+Narrow such a request with filters when the table is large. Everything else
+(`count=*`, `count=<field>`, `sum`, `avg`, `min`, `max`, grouped or not) is
+computed by the database; grouped results are then ordered and paged in
+memory, and if the database call fails the adapter falls back to reading the
+rows. A `count=<field>` request is also answered from rows when its result
+holds a BigInt (a BigInt group key, or `sum` / `min` / `max` over a BigInt
+column), which a JSON response cannot carry.
 
 ---
 
