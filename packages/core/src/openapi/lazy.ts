@@ -43,6 +43,15 @@ export interface PerTenantOpenApiOptions {
   spec?: '3.0' | '3.1';
 }
 
+/**
+ * The base path the app was given by `basePath()`. Hono keeps it in
+ * `_basePath`: private in its types, a plain property at runtime, and the
+ * field `@hono/zod-openapi` reads to prefix a document's paths.
+ */
+function basePathOf(app: OpenAPIHono): string {
+  return (app as unknown as { _basePath?: string })._basePath ?? '/';
+}
+
 const DEFAULT_TTL_MS = 60_000;
 const DEFAULT_CONFIG: OpenAPIConfig = {
   openapi: '3.1.0',
@@ -98,7 +107,9 @@ export async function buildPerTenantOpenApi(
     if (cached !== null && cached !== undefined) return cached;
   }
 
-  const tenantApp = new OpenAPIHono();
+  // On the registered app's base path, so `@hono/zod-openapi` prefixes these
+  // paths the way it prefixes the live document's (`/v1/comments`).
+  const tenantApp = new OpenAPIHono().basePath(basePathOf(handler.getApp()));
 
   for (const route of handler.getRegisteredRoutes().values()) {
     const Ctor = route.routeClass;

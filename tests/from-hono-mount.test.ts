@@ -10,6 +10,7 @@ import {
   type HonoOpenAPIApp,
   OpenAPIRoute,
   type RouterOptions,
+  buildPerTenantOpenApi,
   defineEndpoints,
   defineMeta,
   defineModel,
@@ -46,6 +47,12 @@ function clashingList() {
 class Ping extends OpenAPIRoute {
   async handle(): Promise<Response> {
     return this.success({ pong: true });
+  }
+}
+
+class Boom extends OpenAPIRoute {
+  async handle(): Promise<Response> {
+    throw new Error('boom');
   }
 }
 
@@ -105,6 +112,35 @@ describe('mounting a fromHono app', () => {
     const ping = await root.request('/api/ping');
     expect(ping.status).toBe(200);
     expect(await ping.json()).toEqual({ success: true, result: { pong: true } });
+  });
+
+  // As for any Hono sub-app: with no `onError()` of its own, its errors go to
+  // the app it is mounted on.
+  it("leaves its errors to a plain Hono parent's onError()", async () => {
+    const sub = fromHono(new OpenAPIHono());
+    sub.get('/boom', Boom);
+
+    const root = new Hono()
+      .onError((error, c) => c.json({ handledBy: 'parent', message: error.message }, 503))
+      .route('/api', sub);
+
+    const res = await root.request('/api/boom');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ handledBy: 'parent', message: 'boom' });
+  });
+
+  it('answers its own errors on a plain Hono parent when it has an onError()', async () => {
+    const sub = fromHono(new OpenAPIHono());
+    sub.onError((error, c) => c.json({ handledBy: 'sub', message: error.message }, 502));
+    sub.get('/boom', Boom);
+
+    const root = new Hono()
+      .onError((_error, c) => c.json({ handledBy: 'parent' }, 503))
+      .route('/api', sub);
+
+    const res = await root.request('/api/boom');
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ handledBy: 'sub', message: 'boom' });
   });
 
   it('mounts a basePath() app of a fromHono app', async () => {
@@ -317,6 +353,39 @@ describe('fromHono() on an app it already set up', () => {
     expect(fromHono(app, naming)).toBe(app);
   });
 
+  // An option passed as `undefined` is an option left out.
+  it('keeps operationIds off when a later call passes it as undefined', () => {
+    const app = fromHono(new OpenAPIHono(), { operationIds: false });
+    expect(fromHono(app, { operationIds: undefined })).toBe(app);
+
+    registerCrud(app, '/comments', commentEndpoints());
+    expect(Object.values(operationIds(app))).toEqual(Array(5).fill(undefined));
+  });
+
+  it('takes an undefined operationIds once the app has class routes', () => {
+    const app = fromHono(new OpenAPIHono(), { operationIds: false });
+    app.get('/ping', Ping);
+
+    expect(fromHono(app, { operationIds: undefined })).toBe(app);
+    expect(fromHono(app, { operationIds: undefined, openapi_url: undefined })).toBe(app);
+
+    registerCrud(app, '/comments', { list: commentEndpoints().list });
+    expect(operationIds(app)).toEqual({ 'GET /ping': undefined, 'GET /comments': undefined });
+  });
+
+  it('hands out a copy of its options, so they change only through fromHono()', () => {
+    const app = fromHono(new OpenAPIHono());
+    app.get('/ping', Ping);
+    const handler = getHandlerForApp(app);
+
+    const options = handler?.getOptions() ?? {};
+    options.operationIds = false;
+
+    expect(handler?.getOptions().operationIds).toBeUndefined();
+    registerCrud(app, '/comments', { list: commentEndpoints().list });
+    expect(operationIds(app)['GET /comments']).toBe('listComments');
+  });
+
   it('applies later options on top of the current ones', async () => {
     const app = fromHono(new OpenAPIHono(), { operationIds: false });
     app.get('/ping', Ping);
@@ -330,6 +399,73 @@ describe('fromHono() on an app it already set up', () => {
 
     expect((await app.request('/spec.json')).status).toBe(200);
     expect(operationIds(app)).toEqual({ 'GET /ping': undefined, 'GET /comments': undefined });
+  });
+});
+
+describe('buildPerTenantOpenApi() on an app with a base path', () => {
+  type Paths = { paths?: Record<string, unknown> };
+  // `buildPerTenantOpenApi` is typed for an app on `/`; the type of an app with
+  // a base path names that path.
+  type TenantDocApp = Parameters<typeof buildPerTenantOpenApi>[0];
+
+  /** The paths of the per-tenant document and of the live one, for one OpenAPI version. */
+  async function documentPaths(app: Documented, spec: '3.0' | '3.1') {
+    const tenant = (await buildPerTenantOpenApi(
+      app as unknown as TenantDocApp,
+      { tenantId: 't1' },
+      { spec },
+    )) as Paths;
+    const live = (
+      spec === '3.0'
+        ? app.getOpenAPIDocument({ openapi: '3.0.0', info })
+        : app.getOpenAPI31Document({ openapi: '3.1.0', info })
+    ) as Paths;
+    return {
+      tenant: Object.keys(tenant.paths ?? {}).sort(),
+      live: Object.keys(live.paths ?? {}).sort(),
+    };
+  }
+
+  it.each(['3.0', '3.1'] as const)(
+    'lists the live paths of fromHono(app).basePath() (OpenAPI %s)',
+    async (spec) => {
+      const v1 = fromHono(new OpenAPIHono()).basePath('/v1');
+      registerCrud(v1, '/comments', commentEndpoints());
+
+      const { tenant, live } = await documentPaths(v1, spec);
+      expect(live).toEqual(['/v1/comments', '/v1/comments/{id}']);
+      expect(tenant).toEqual(live);
+    },
+  );
+
+  it.each(['3.0', '3.1'] as const)(
+    'lists the live paths of fromHono(app.basePath()) (OpenAPI %s)',
+    async (spec) => {
+      const api = fromHono(new OpenAPIHono().basePath('/api'));
+      registerCrud(api, '/comments', commentEndpoints());
+
+      const { tenant, live } = await documentPaths(api, spec);
+      expect(live).toEqual(['/api/comments', '/api/comments/{id}']);
+      expect(tenant).toEqual(live);
+    },
+  );
+
+  it('lists the live paths under a second basePath()', async () => {
+    const admin = fromHono(new OpenAPIHono()).basePath('/v1').basePath('/admin');
+    registerCrud(admin, '/comments', { list: commentEndpoints().list });
+
+    const { tenant, live } = await documentPaths(admin, '3.1');
+    expect(live).toEqual(['/v1/admin/comments']);
+    expect(tenant).toEqual(live);
+  });
+
+  it('keeps the paths of an app without a base path', async () => {
+    const app = fromHono(new OpenAPIHono());
+    registerCrud(app, '/comments', { list: commentEndpoints().list });
+
+    const { tenant, live } = await documentPaths(app, '3.1');
+    expect(live).toEqual(['/comments']);
+    expect(tenant).toEqual(live);
   });
 });
 

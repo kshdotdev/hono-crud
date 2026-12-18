@@ -183,20 +183,31 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
     };
   }
 
-  /** The options in effect. An app returned by `basePath()` starts from them. */
+  /**
+   * A copy of the options in effect. An app returned by `basePath()` starts
+   * from them.
+   *
+   * @internal
+   */
   getOptions(): RouterOptions {
-    return this.options;
+    return { ...this.options };
   }
 
   /**
    * Applies the options of a later `fromHono(app, options)` call on the same
-   * app, on top of the current ones. `operationIds` can only change while no
-   * class route is registered: after that, ids were already claimed under the
-   * current naming, so a different value fails at setup. A naming function is
+   * app, on top of the current ones. An option left `undefined` keeps its
+   * current value. `operationIds` can only change while no class route is
+   * registered: after that, ids were already claimed under the current
+   * naming, so a different value fails at setup. A naming function is
    * compared by identity.
+   *
+   * @internal
    */
   updateOptions(options: RouterOptions): void {
-    const next: RouterOptions = { ...this.options, ...options };
+    const next: RouterOptions = { ...this.options };
+    for (const key of Object.keys(options) as (keyof RouterOptions)[]) {
+      if (options[key] !== undefined) Object.assign(next, { [key]: options[key] });
+    }
     if (next.operationIds !== this.options.operationIds && this.routes.size > 0) {
       throw new Error(
         "fromHono(): `operationIds` can't change once the app has class routes. " +
@@ -390,12 +401,15 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
  * chains like one: `parent.route('/api', app)` works whatever the parent is,
  * and `app.basePath('/v1')` returns an app set up the same way, under the
  * options `app` has at that point, with its own routes, ids and OpenAPI
- * document.
+ * document. `basePath()` is still typed as returning `OpenAPIHono`, so write
+ * `fromHono(app.basePath('/v1'))` to get that app with the class-route
+ * overloads.
  *
  * Calling `fromHono` again on an app it already set up returns that app
  * rather than wrapping it twice. Options passed on a later call apply on top
- * of the current ones; `operationIds` can only change while the app has no
- * class routes, and a different value throws once it has.
+ * of the current ones, and an option left `undefined` keeps its value;
+ * `operationIds` can only change while the app has no class routes, and a
+ * different value throws once it has.
  *
  * Middleware should be applied directly to the app using `app.use()`.
  *
