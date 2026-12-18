@@ -1,4 +1,9 @@
-import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
+import {
+  createRoute,
+  type OpenAPIGeneratorConfigure,
+  OpenAPIHono,
+  type OpenAPIObjectConfigure,
+} from '@hono/zod-openapi';
 import type { Context, Env, Hono, MiddlewareHandler } from 'hono';
 import type { BlankSchema, Schema } from 'hono/types';
 import { openApiValidationHook, toOpenApiPath } from '../openapi/utils';
@@ -41,6 +46,16 @@ export interface RouterOptions {
 
 type RouteMethod = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'options' | 'head';
 
+const ROUTE_METHODS: readonly RouteMethod[] = [
+  'get',
+  'post',
+  'put',
+  'patch',
+  'delete',
+  'options',
+  'head',
+];
+
 // Type for OpenAPIRoute constructor - uses base types since we instantiate dynamically
 type OpenAPIRouteConstructor = new () => OpenAPIRoute<Env>;
 
@@ -73,24 +88,21 @@ export interface RegisteredRoute {
 }
 
 /**
- * Maps a proxied `HonoOpenAPIApp` back to the `HonoOpenAPIHandler` that
- * powers it, so `buildPerTenantOpenApi(app, ctx)` can locate the handler
- * (and its registered routes) without requiring callers to thread the
- * handler reference through their app construction.
+ * Maps a `fromHono` app to the `HonoOpenAPIHandler` that powers it, so
+ * `registerCrud(app, ...)` and `buildPerTenantOpenApi(app, ctx)` can locate
+ * the handler (and its registered routes) without requiring callers to
+ * thread the handler reference through their app construction.
  *
  * Keyed by `WeakKey` (any object) because `HonoOpenAPIApp<E>` varies in
- * `E` and TS rejects covariant narrowing of the proxy reference; the map
+ * `E` and TS rejects covariant narrowing of the app reference; the map
  * itself is opaque storage so the lack of generic propagation is fine.
  */
 const HANDLER_REGISTRY: WeakMap<WeakKey, HonoOpenAPIHandler<Env>> = new WeakMap();
 
-/** The `OpenAPIHono` behind each `fromHono(...)` proxy, for `route()` mounting. */
-const PROXY_TARGETS: WeakMap<WeakKey, Hono> = new WeakMap();
-
 /**
- * Look up the `HonoOpenAPIHandler` associated with a proxied app. Internal
- * helper for `buildPerTenantOpenApi`. Returns `undefined` for any app not
- * created via `fromHono(...)`.
+ * Look up the `HonoOpenAPIHandler` associated with a `fromHono` app. Internal
+ * helper for `registerCrud` and `buildPerTenantOpenApi`. Returns `undefined`
+ * for any app not set up by `fromHono(...)`.
  */
 export function getHandlerForApp<E extends Env = Env>(
   app: HonoOpenAPIApp<E>,
@@ -123,7 +135,7 @@ type ClassRouteVerb<
 };
 
 /**
- * Type for the proxied Hono app that accepts both regular handlers and OpenAPIRoute classes.
+ * Type for the app `fromHono` returns, which accepts both regular handlers and OpenAPIRoute classes.
  * This extends OpenAPIHono with overloads for class-based routing.
  *
  * `S` is the accumulated route schema: it grows with every class route and
@@ -156,16 +168,53 @@ export type HonoOpenAPIApp<
 export class HonoOpenAPIHandler<E extends Env = Env> {
   private app: OpenAPIHono<E>;
   private options: RouterOptions;
+  /** zod-openapi's own `doc`, kept because `fromHono` replaces `app.doc`. */
+  private nativeDoc: OpenAPIHono<E>['doc'];
   protected routes: Map<string, RegisteredRoute> = new Map();
   /** operationId → the route that holds it, and whether it was generated. */
   private operationIds: Map<string, { routeKey: string; generated: boolean }> = new Map();
 
   constructor(app: OpenAPIHono<E>, options: RouterOptions = {}) {
     this.app = app;
+    this.nativeDoc = app.doc.bind(app);
     this.options = {
       openapi_url: '/openapi.json',
       ...options,
     };
+  }
+
+  /**
+   * A copy of the options in effect. An app returned by `basePath()` starts
+   * from them.
+   *
+   * @internal
+   */
+  getOptions(): RouterOptions {
+    return { ...this.options };
+  }
+
+  /**
+   * Applies the options of a later `fromHono(app, options)` call on the same
+   * app, on top of the current ones. An option left `undefined` keeps its
+   * current value. `operationIds` can only change while no class route is
+   * registered: after that, ids were already claimed under the current
+   * naming, so a different value fails at setup. A naming function is
+   * compared by identity.
+   *
+   * @internal
+   */
+  updateOptions(options: RouterOptions): void {
+    const next: RouterOptions = { ...this.options };
+    for (const key of Object.keys(options) as (keyof RouterOptions)[]) {
+      if (options[key] !== undefined) Object.assign(next, { [key]: options[key] });
+    }
+    if (next.operationIds !== this.options.operationIds && this.routes.size > 0) {
+      throw new Error(
+        "fromHono(): `operationIds` can't change once the app has class routes. " +
+          'Pass it to the first fromHono() call for this app.',
+      );
+    }
+    this.options = next;
   }
 
   /**
@@ -303,17 +352,20 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
    * Sets up the OpenAPI documentation endpoints.
    * Falls back to `options.openapi_url` when no path is provided.
    * @param path - The path to serve the OpenAPI JSON at
-   * @param config - OpenAPI configuration
+   * @param config - OpenAPI configuration; `openapi` defaults to 3.1.0. A
+   *   function is zod-openapi's own form, which builds the config per request.
+   * @param generator - zod-openapi generator options, passed through
    */
-  setupDocs(path: string | undefined, config: OpenAPIConfig): void {
+  setupDocs(
+    path: string | undefined,
+    config: OpenAPIConfig | OpenAPIObjectConfigure<E, string>,
+    generator?: OpenAPIGeneratorConfigure<E, string>,
+  ): void {
     const docPath = path ?? this.options.openapi_url ?? '/openapi.json';
+    const configure =
+      typeof config === 'function' ? config : { ...config, openapi: config.openapi || '3.1.0' };
     // OpenAPI JSON endpoint
-    this.app.doc(docPath, {
-      openapi: config.openapi || '3.1.0',
-      info: config.info,
-      servers: config.servers,
-      security: config.security,
-    });
+    this.nativeDoc(docPath, configure, generator);
   }
 
   getApp(): OpenAPIHono<E> {
@@ -341,9 +393,24 @@ export class HonoOpenAPIHandler<E extends Env = Env> {
 }
 
 /**
- * Creates a proxied Hono app that auto-registers OpenAPIRoute classes.
+ * Sets up an `OpenAPIHono` app so that its verbs also take `OpenAPIRoute`
+ * classes, and returns it.
  *
- * Pass an OpenAPIHono instance to use middleware with your routes.
+ * The app you pass is modified in place and is the app you get back
+ * (`fromHono(app) === app`). It stays a real `OpenAPIHono`, so it mounts and
+ * chains like one: `parent.route('/api', app)` works whatever the parent is,
+ * and `app.basePath('/v1')` returns an app set up the same way, under the
+ * options `app` has at that point, with its own routes, ids and OpenAPI
+ * document. `basePath()` is still typed as returning `OpenAPIHono`, so write
+ * `fromHono(app.basePath('/v1'))` to get that app with the class-route
+ * overloads.
+ *
+ * Calling `fromHono` again on an app it already set up returns that app
+ * rather than wrapping it twice. Options passed on a later call apply on top
+ * of the current ones, and an option left `undefined` keeps its value;
+ * `operationIds` can only change while the app has no class routes, and a
+ * different value throws once it has.
+ *
  * Middleware should be applied directly to the app using `app.use()`.
  *
  * Passing a plain `Hono` is deprecated: it cannot be adopted (class routes
@@ -415,74 +482,83 @@ export function fromHono<E extends Env = Env>(
   }
   const app = isOpenApiHono ? (router as OpenAPIHono<E>) : new OpenAPIHono<E>();
 
+  // Already set up: a second call, or an app returned by `basePath()`. One
+  // app has one handler, so its routes and operationIds stay in one place.
+  const existing = HANDLER_REGISTRY.get(app);
+  if (existing) {
+    existing.updateOptions(options);
+    return app as unknown as HonoOpenAPIApp<E, Schema, string>;
+  }
+
   // Install the canonical validation hook unless the caller pre-configured
   // one (`new OpenAPIHono({ defaultHook })`) — a user-supplied hook always
   // wins. The cast is required because the hook is typed against `Env`.
   app.defaultHook ??= openApiValidationHook as unknown as OpenAPIHono<E>['defaultHook'];
 
+  return setUp(app, options);
+}
+
+/** A verb as Hono defines it on each instance; `head` is the one it lacks. */
+type NativeVerb = (...args: unknown[]) => unknown;
+
+/**
+ * Installs class-route registration on the app itself and records its handler.
+ *
+ * The app stays a real `OpenAPIHono` instead of a `Proxy` around one: Hono and
+ * zod-openapi keep state in private fields (`route()` writes one on the app it
+ * mounts, `basePath()` reads them to clone), and a private field access on a
+ * Proxy throws. Hono defines its verbs per instance, and zod-openapi its
+ * `doc`, so replacing them shadows nothing on a prototype. `use`, `route`,
+ * `onError` and the rest need no replacement: they return `this`, which is
+ * now this app.
+ */
+function setUp<E extends Env>(
+  app: OpenAPIHono<E>,
+  options: RouterOptions,
+): HonoOpenAPIApp<E, Schema, string> {
+  // Created before `doc` is replaced: the handler keeps zod-openapi's own.
   const handler = new HonoOpenAPIHandler<E>(app, options);
-  const methods: RouteMethod[] = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head'];
+  const natives = app as unknown as Partial<Record<RouteMethod, NativeVerb>>;
 
-  // Create proxy to intercept route registrations
-  const proxy = new Proxy(app, {
-    get(target, prop: string) {
-      if (methods.includes(prop as RouteMethod)) {
-        return (path: string, ...handlers: unknown[]) => {
-          // Find the last argument - could be a route class
-          const lastArg = handlers[handlers.length - 1];
-
-          // Check if the last argument is an OpenAPIRoute class
-          if (isRouteClass(lastArg)) {
-            // All arguments before the route class are middleware
-            const middlewares = handlers.slice(0, -1) as MiddlewareHandler<E>[];
-            handler.registerRoute(prop as RouteMethod, path, lastArg, middlewares);
-            return proxy;
-          }
-
-          // Otherwise, use normal Hono routing. Hono returns the app itself for
-          // chaining; hand back the proxy so a later `.get(path, RouteClass)` in
-          // the same chain still goes through class-route registration.
-          const result = (target[prop as keyof typeof target] as (...args: unknown[]) => unknown)(
-            path,
-            ...handlers,
-          );
-          return result === target ? proxy : result;
-        };
+  const verb = (method: RouteMethod) => {
+    // Undefined for `head`: Hono answers HEAD from the GET route and has no `head()`.
+    const native = natives[method];
+    return (path: string, ...handlers: unknown[]) => {
+      // A route class is the last argument; everything before it is middleware.
+      const lastArg = handlers[handlers.length - 1];
+      if (isRouteClass(lastArg)) {
+        const middlewares = handlers.slice(0, -1) as MiddlewareHandler<E>[];
+        handler.registerRoute(method, path, lastArg, middlewares);
+        return app;
       }
-
-      if (prop === 'doc') {
-        return (path: string, config: OpenAPIConfig) => {
-          handler.setupDocs(path, config);
-        };
+      if (!native) {
+        throw new TypeError(
+          `fromHono(): app.${method}() takes an OpenAPIRoute class. Hono has no ${method}() for plain handlers.`,
+        );
       }
+      // Plain handlers go through Hono's own routing, which returns the app.
+      return native.call(app, path, ...handlers);
+    };
+  };
 
-      // For 'use' method, apply to the app and return proxy for chaining
-      if (prop === 'use') {
-        return (...args: unknown[]) => {
-          (target[prop as keyof typeof target] as (...args: unknown[]) => unknown)(...args);
-          return proxy;
-        };
-      }
+  const doc = (
+    path: string | undefined,
+    config: OpenAPIConfig | OpenAPIObjectConfigure<E, string>,
+    generator?: OpenAPIGeneratorConfigure<E, string>,
+  ) => {
+    handler.setupDocs(path, config, generator);
+    return app;
+  };
 
-      // Mount the app behind a `fromHono` proxy, never the proxy itself:
-      // `OpenAPIHono.route()` writes a private field on the app it mounts, and
-      // a private field access on a Proxy throws.
-      if (prop === 'route') {
-        return (path: string, subApp: Hono) => {
-          target.route(path, PROXY_TARGETS.get(subApp) ?? subApp);
-          return proxy;
-        };
-      }
+  // `basePath()` returns a new app on the same router. Set that one up too,
+  // so class routes and `registerCrud` work on it under the same options.
+  const nativeBasePath = app.basePath.bind(app);
+  const basePath = (path: string) =>
+    setUp(nativeBasePath(path) as unknown as OpenAPIHono<E>, handler.getOptions());
 
-      const value = target[prop as keyof typeof target];
-      if (typeof value === 'function') {
-        return value.bind(target);
-      }
-      return value;
-    },
-  });
-
-  HANDLER_REGISTRY.set(proxy, handler as unknown as HonoOpenAPIHandler<Env>);
-  PROXY_TARGETS.set(proxy, app as unknown as Hono);
-  return proxy as HonoOpenAPIApp<E, Schema, string>;
+  const installed: Record<string, unknown> = { doc, basePath };
+  for (const method of ROUTE_METHODS) installed[method] = verb(method);
+  Object.assign(app, installed);
+  HANDLER_REGISTRY.set(app, handler as unknown as HonoOpenAPIHandler<Env>);
+  return app as unknown as HonoOpenAPIApp<E, Schema, string>;
 }

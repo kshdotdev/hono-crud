@@ -136,7 +136,7 @@ export interface CrudEndpoints<E extends Env = Env> {
 }
 
 /**
- * Type for the proxied app returned by `fromHono`.
+ * Type for the app returned by `fromHono`.
  *
  * Re-exported from `./openapi`, which owns the single canonical definition.
  * That definition is the superset: it covers every HTTP verb
@@ -178,7 +178,7 @@ export type { HonoOpenAPIApp };
  * const client = hc<typeof routes>('http://localhost');
  * ```
  *
- * Returns the same app (the proxy is mutated in place), typed with the CRUD
+ * Returns the same app (it is modified in place), typed with the CRUD
  * routes it just registered so `hc<typeof app>` can see them. The return
  * value may be ignored when the typed client is not needed.
  */
@@ -245,7 +245,7 @@ export function registerCrud<
     ];
   };
 
-  // Register through the `fromHono` handler directly (rather than the proxied
+  // Register through the `fromHono` handler directly (rather than the app's
   // verb) so the route carries its slot and base path for the default
   // `operationId`.
   const handler = getHandlerForApp(typedApp);
