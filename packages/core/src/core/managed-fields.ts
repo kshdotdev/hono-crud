@@ -120,8 +120,9 @@ function pkSupplied(value: unknown): boolean {
  *       throws for the memory adapter (no database);
  *     - else (`'uuid'` or unset) ⇒ `crypto.randomUUID()`.
  *  2. Timestamps ({@link Model.timestamps}) when enabled: sets `createdAt`
- *     and `updatedAt` to `Date.now()` unless the caller explicitly supplied
- *     that field.
+ *     and `updatedAt` unless the caller explicitly supplied that field. The
+ *     clock is read once per call, so both fields carry the same instant
+ *     whatever representation each one is written in.
  *
  * Returns a NEW object — the input is never mutated.
  */
@@ -137,12 +138,21 @@ export function applyManagedInsertFields<T extends Record<string, unknown>>(
    */
   defaultIdFactory?: () => string | number,
   /**
-   * Produces the value stamped into a managed timestamp field. Defaults to
-   * epoch milliseconds (`Date.now()`); adapters whose columns expect another
-   * representation (a `Date`, an ISO string) supply their own — see
-   * `CrudEndpoint.managedTimestampValue`.
+   * Produces the value stamped into a managed timestamp field from `now`, the
+   * instant of this insert in epoch milliseconds. Defaults to `now` itself;
+   * adapters whose columns expect another representation (a `Date`, an ISO
+   * string) convert it — see `CrudEndpoint.managedTimestampValue`. A function
+   * that ignores `now` and reads the clock itself still works, but then each
+   * field gets its own read.
    */
-  timestampValue: (field: string) => unknown = () => Date.now(),
+  timestampValue: (field: string, now: number) => unknown = (_field, now) => now,
+  /**
+   * The instant to stamp, in epoch milliseconds. Omitted ⇒ the clock is read
+   * here, once, and only when a field needs stamping. A caller inserting
+   * several rows as one write (`batchCreate`) reads the clock itself and
+   * passes the same value for every row.
+   */
+  now?: number,
 ): T {
   const out: Record<string, unknown> = { ...record };
   const pk = model.primaryKeys[0];
@@ -168,11 +178,18 @@ export function applyManagedInsertFields<T extends Record<string, unknown>>(
 
   const ts = getTimestampsConfig(model.timestamps);
   if (ts.enabled) {
-    if (!(ts.createdAt in record)) {
-      out[ts.createdAt] = timestampValue(ts.createdAt);
-    }
-    if (!(ts.updatedAt in record)) {
-      out[ts.updatedAt] = timestampValue(ts.updatedAt);
+    const stampCreatedAt = !(ts.createdAt in record);
+    const stampUpdatedAt = !(ts.updatedAt in record);
+    if (stampCreatedAt || stampUpdatedAt) {
+      // One read for both fields: two reads can straddle a millisecond and
+      // leave a new row whose `updatedAt` is later than its `createdAt`.
+      const instant = now ?? Date.now();
+      if (stampCreatedAt) {
+        out[ts.createdAt] = timestampValue(ts.createdAt, instant);
+      }
+      if (stampUpdatedAt) {
+        out[ts.updatedAt] = timestampValue(ts.updatedAt, instant);
+      }
     }
   }
 
@@ -182,8 +199,9 @@ export function applyManagedInsertFields<T extends Record<string, unknown>>(
 /**
  * Resolve the engine-managed write-time fields for an UPDATE payload.
  *
- * When timestamps are enabled, ALWAYS sets `updatedAt = Date.now()` —
- * it is a server-managed column, so any client-supplied value is ignored.
+ * When timestamps are enabled, ALWAYS sets `updatedAt` to the current
+ * instant (one clock read per call) — it is a server-managed column, so any
+ * client-supplied value is ignored.
  * `createdAt` is never touched on update. When timestamps are disabled the
  * payload is returned unchanged (a new object is still returned so callers
  * never mutate their input).
@@ -192,13 +210,13 @@ export function applyManagedUpdateFields<T extends Record<string, unknown>>(
   data: T,
   model: Pick<Model, 'timestamps'>,
   /** See {@link applyManagedInsertFields}. */
-  timestampValue: (field: string) => unknown = () => Date.now(),
+  timestampValue: (field: string, now: number) => unknown = (_field, now) => now,
 ): T {
   const ts = getTimestampsConfig(model.timestamps);
   if (!ts.enabled) {
     return { ...data } as T;
   }
-  return { ...data, [ts.updatedAt]: timestampValue(ts.updatedAt) } as T;
+  return { ...data, [ts.updatedAt]: timestampValue(ts.updatedAt, Date.now()) } as T;
 }
 
 /**

@@ -305,14 +305,25 @@ export abstract class CrudEndpoint<
    * Resolve managed write-time fields for a single INSERT record:
    * primary-key strategy (`Model.id`) plus timestamp stamping
    * (`Model.timestamps`). See {@link applyManagedInsertFields}.
+   *
+   * `now` is the instant to stamp, in epoch milliseconds. Leave it out for a
+   * single insert (the clock is read once for the record). An adapter writing
+   * several rows as one `batchCreate` reads the clock once and passes the same
+   * `now` for every row, so the whole batch carries one instant.
    */
   protected applyManagedInsertFields<T extends Record<string, unknown>>(
     record: T,
     adapter: AdapterKind,
     defaultIdFactory?: () => string | number,
+    now?: number,
   ): T {
-    return applyManagedInsertFields(record, this._meta.model, adapter, defaultIdFactory, (field) =>
-      this.managedTimestampValue(field),
+    return applyManagedInsertFields(
+      record,
+      this._meta.model,
+      adapter,
+      defaultIdFactory,
+      (field, instant) => this.managedTimestampValue(field, instant),
+      now,
     );
   }
 
@@ -322,8 +333,8 @@ export abstract class CrudEndpoint<
    * `createdAt`. See {@link applyManagedUpdateFields}.
    */
   protected applyManagedUpdateFields<T extends Record<string, unknown>>(data: T): T {
-    return applyManagedUpdateFields(data, this._meta.model, (field) =>
-      this.managedTimestampValue(field),
+    return applyManagedUpdateFields(data, this._meta.model, (field, now) =>
+      this.managedTimestampValue(field, now),
     );
   }
 
@@ -334,9 +345,16 @@ export abstract class CrudEndpoint<
    * column's declared representation (a `Date`, epoch ms, or an ISO string),
    * which is what keeps writes valid on drivers such as Cloudflare D1 that
    * refuse to bind objects.
+   *
+   * `now` is the instant of the write, in epoch milliseconds. A write reads
+   * the clock once and asks for each of its fields with that same `now`, so an
+   * override should convert `now` instead of reading the clock: that is what
+   * gives a new row an `updatedAt` equal to its `createdAt`. An override that
+   * takes `field` alone keeps working; each field then gets whatever it
+   * returns. Called without `now`, the default is the current time.
    */
-  protected managedTimestampValue(_field: string): unknown {
-    return Date.now();
+  protected managedTimestampValue(_field: string, now: number = Date.now()): unknown {
+    return now;
   }
 
   /**

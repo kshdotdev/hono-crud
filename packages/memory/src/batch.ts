@@ -31,11 +31,17 @@ export abstract class MemoryBatchCreateEndpoint<
     const store = getStore<InferModelRow<M['model']>>(this._meta.model.tableName);
     const primaryKey = this._meta.model.primaryKeys[0];
     const created: InferModelRow<M['model']>[] = [];
+    // The batch is one write: the clock is read once and every row carries the
+    // same instant, as on the SQL adapters.
+    const now = Date.now();
 
     for (const item of items) {
       // Resolve managed write-time fields (Model.id strategy + timestamps).
-      const record = this.applyManagedInsertFields(item as Record<string, unknown>, 'memory', () =>
-        this.generateId(),
+      const record = this.applyManagedInsertFields(
+        item as Record<string, unknown>,
+        'memory',
+        () => this.generateId(),
+        now,
       ) as InferModelRow<M['model']>;
 
       const id = String((record as Record<string, unknown>)[primaryKey]);

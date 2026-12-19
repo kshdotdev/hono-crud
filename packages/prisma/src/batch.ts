@@ -88,9 +88,12 @@ export abstract class PrismaBatchCreateEndpoint<
   override async batchCreate(
     items: Partial<ModelObject<M['model']>>[],
   ): Promise<InferModelRow<M['model']>[]> {
-    // Resolve managed write-time fields (Model.id strategy + timestamps).
+    // Resolve managed write-time fields (Model.id strategy + timestamps). The
+    // batch is one transaction, so the clock is read once and every row
+    // carries the same instant.
+    const now = Date.now();
     const records = items.map((item) =>
-      this.applyManagedInsertFields(item as Record<string, unknown>, 'prisma'),
+      this.applyManagedInsertFields(item as Record<string, unknown>, 'prisma', undefined, now),
     );
 
     // Prisma's createMany doesn't return the created records, so we need to use
