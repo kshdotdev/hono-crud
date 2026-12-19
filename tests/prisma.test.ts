@@ -34,6 +34,7 @@ import {
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { withTickingClock } from './ticking-clock';
 
 // ============================================================================
 // Mock Prisma Client
@@ -364,6 +365,17 @@ const VersionedUserModel = defineModel({
   versioning: { field: 'version' },
 });
 
+// Library-managed timestamps (`Model.timestamps`), as epoch-ms number columns.
+const StampedUserModel = defineModel({
+  tableName: 'users',
+  schema: UserSchema.extend({
+    createdAt: z.number().optional(),
+    updatedAt: z.number().optional(),
+  }),
+  primaryKeys: ['id'],
+  timestamps: true,
+});
+
 // ============================================================================
 // Endpoint Classes
 // ============================================================================
@@ -422,6 +434,20 @@ class UserUpsert extends PrismaUpsertEndpoint {
 
 class UserBatchCreate extends PrismaBatchCreateEndpoint {
   _meta = { model: UserModel };
+  get prisma() {
+    return mockPrisma;
+  }
+}
+
+class StampedUserCreate extends PrismaCreateEndpoint {
+  _meta = { model: StampedUserModel };
+  get prisma() {
+    return mockPrisma;
+  }
+}
+
+class StampedUserBatchCreate extends PrismaBatchCreateEndpoint {
+  _meta = { model: StampedUserModel };
   get prisma() {
     return mockPrisma;
   }
@@ -581,6 +607,8 @@ function createApp() {
   app.get('/users/search', withContext(UserSearch));
   app.put('/users/upsert', withContext(UserUpsert));
   app.post('/users/batch', withContext(UserBatchCreate));
+  app.post('/stamped-users/batch', withContext(StampedUserBatchCreate));
+  app.post('/stamped-users', withContext(StampedUserCreate));
   app.patch('/users/batch', withContext(UserBatchUpdate));
   app.post('/users/batch-delete', withContext(UserBatchDelete));
   app.post('/users/batch-restore', withContext(UserBatchRestore));
@@ -1408,6 +1436,53 @@ describe('Prisma Adapter', () => {
       };
       const views = result.result.map((p) => p.views).sort((a, b) => a - b);
       expect(views).toEqual([100, 200]);
+    });
+  });
+
+  describe('Managed timestamps (Model.timestamps)', () => {
+    // Under a clock that advances on every read, values agree only when they
+    // come from the same read.
+    const stampsOf = (call: unknown[]): unknown[] => {
+      const { data } = call[0] as { data: Record<string, unknown> };
+      return [data.createdAt, data.updatedAt];
+    };
+
+    it('create hands Prisma one instant as createdAt and updatedAt', async () => {
+      const response = await withTickingClock(async () =>
+        app.request('/stamped-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Stamped', email: 'stamped@example.com' }),
+        }),
+      );
+      expect(response.status).toBe(201);
+
+      const [createdAt, updatedAt] = stampsOf(mockPrisma.user.create.mock.calls[0]);
+      expect(typeof createdAt).toBe('number');
+      expect(updatedAt).toBe(createdAt);
+    });
+
+    it('batch create hands Prisma one instant for every row of the batch', async () => {
+      const response = await withTickingClock(async () =>
+        app.request('/stamped-users/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: [
+              { name: 'Stamped 1', email: 'stamped1@example.com' },
+              { name: 'Stamped 2', email: 'stamped2@example.com' },
+              { name: 'Stamped 3', email: 'stamped3@example.com' },
+            ],
+          }),
+        }),
+      );
+      expect(response.status).toBe(201);
+
+      const calls = mockPrisma.user.create.mock.calls;
+      expect(calls).toHaveLength(3);
+      const stamps = calls.flatMap(stampsOf);
+      expect(typeof stamps[0]).toBe('number');
+      expect(new Set(stamps).size).toBe(1);
     });
   });
 
