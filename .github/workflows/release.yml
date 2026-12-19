@@ -58,3 +58,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
+
+      # When npm refuses a publish, the step above shows only ENEEDAUTH. The
+      # reason is in npm's debug logs: its request to exchange this job's OIDC
+      # token for a publish token failed, and the registry said why (for
+      # example, the package has no trusted publisher for this workflow).
+      # Print those lines with the package each belongs to. npm logs the
+      # registry's message and the request's status, never a token.
+      - name: Show why npm refused to publish
+        if: failure()
+        run: |
+          shopt -s nullglob
+          found=0
+          for log in "${NPM_CONFIG_CACHE:-$HOME/.npm}"/_logs/*.log; do
+            if grep -q ' oidc ' "$log"; then
+              found=1
+              echo "--- ${log##*/}"
+              grep -E ' (title|cwd|oidc) |oidc/token/exchange' "$log"
+            fi
+          done
+          if [ "$found" = 0 ]; then
+            echo "npm's debug logs hold no OIDC lines"
+          fi
