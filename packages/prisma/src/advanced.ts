@@ -586,9 +586,27 @@ function fieldCountNeedsRows(aggregations: AggregateField[]): boolean {
   );
 }
 
-/** Whether any value is a `bigint`, which a JSON response cannot carry. */
-function hasBigInt(record: Record<string, unknown>): boolean {
-  return Object.values(record).some((value) => typeof value === 'bigint');
+/**
+ * A native group key in a form a JSON response can carry. Prisma returns a
+ * BigInt column's value as a JS `bigint`, which `JSON.stringify` rejects, so
+ * it becomes its decimal string: exact at any size, and what the in-memory
+ * path returns for every group key. Any other value is returned as it is.
+ */
+function jsonGroupKey(value: unknown): unknown {
+  return typeof value === 'bigint' ? value.toString() : value;
+}
+
+/**
+ * A native `_sum` / `_min` / `_max` value as the `number | null` an aggregate
+ * result holds. Prisma returns a JS `bigint` for a BigInt column, which
+ * `JSON.stringify` rejects, so it becomes a number: exact up to
+ * `Number.MAX_SAFE_INTEGER`, the nearest double beyond it. A string would
+ * keep every digit, but a value's type would then depend on its size, and a
+ * client that reads a number today would get a string once a sum grew past
+ * 2^53.
+ */
+function jsonAggregateValue(value: number | bigint | null): number | null {
+  return typeof value === 'bigint' ? Number(value) : value;
 }
 
 /**
@@ -635,7 +653,11 @@ function readFieldCounts(
  * `count=*`, `count=<field>`, `sum`, `avg`, `min` and `max` run in the database
  * (`aggregate` / `groupBy`). `countDistinct` and `having` read the matching
  * rows and compute in memory, and so does a `count=<field>` request with a
- * custom alias or a BigInt in its result.
+ * custom alias.
+ *
+ * A BigInt column reaches the response in a form JSON can carry: as a group
+ * key it is a string, and its `sum` / `min` / `max` are numbers, rounded to
+ * the nearest double beyond `Number.MAX_SAFE_INTEGER`.
  */
 export abstract class PrismaAggregateEndpoint<
   E extends Env = Env,
@@ -816,7 +838,7 @@ export abstract class PrismaAggregateEndpoint<
       if (result._sum && grouped.sum.length) {
         for (const field of grouped.sum) {
           const camelField = field.charAt(0).toUpperCase() + field.slice(1);
-          values[`sum${camelField}`] = result._sum[field] ?? 0;
+          values[`sum${camelField}`] = jsonAggregateValue(result._sum[field]) ?? 0;
         }
       }
 
@@ -830,24 +852,18 @@ export abstract class PrismaAggregateEndpoint<
       if (result._min && grouped.min.length) {
         for (const field of grouped.min) {
           const camelField = field.charAt(0).toUpperCase() + field.slice(1);
-          values[`min${camelField}`] = result._min[field];
+          values[`min${camelField}`] = jsonAggregateValue(result._min[field]);
         }
       }
 
       if (result._max && grouped.max.length) {
         for (const field of grouped.max) {
           const camelField = field.charAt(0).toUpperCase() + field.slice(1);
-          values[`max${camelField}`] = result._max[field];
+          values[`max${camelField}`] = jsonAggregateValue(result._max[field]);
         }
       }
 
       if (countedFields.length) {
-        // JSON cannot carry a bigint (`sum` / `min` / `max` over a BigInt
-        // column). Before field counts ran in the database such a request was
-        // answered from rows, which never yields one: keep answering it so.
-        if (hasBigInt(values)) {
-          return computeAggregations(await model.findMany({ where }), options);
-        }
         // A field-count request keeps the envelope the in-memory path gives it
         // on every adapter: `values` alone.
         return { values };
@@ -912,7 +928,7 @@ export abstract class PrismaAggregateEndpoint<
 
           // Add group key values
           for (const field of groupByFields) {
-            key[field] = result[field];
+            key[field] = jsonGroupKey(result[field]);
           }
 
           // Add count
@@ -927,7 +943,7 @@ export abstract class PrismaAggregateEndpoint<
           if (result._sum && grouped.sum.length) {
             for (const field of grouped.sum) {
               const camelField = field.charAt(0).toUpperCase() + field.slice(1);
-              groupValues[`sum${camelField}`] = result._sum[field] ?? 0;
+              groupValues[`sum${camelField}`] = jsonAggregateValue(result._sum[field]) ?? 0;
             }
           }
 
@@ -941,14 +957,14 @@ export abstract class PrismaAggregateEndpoint<
           if (result._min && grouped.min.length) {
             for (const field of grouped.min) {
               const camelField = field.charAt(0).toUpperCase() + field.slice(1);
-              groupValues[`min${camelField}`] = result._min[field];
+              groupValues[`min${camelField}`] = jsonAggregateValue(result._min[field]);
             }
           }
 
           if (result._max && grouped.max.length) {
             for (const field of grouped.max) {
               const camelField = field.charAt(0).toUpperCase() + field.slice(1);
-              groupValues[`max${camelField}`] = result._max[field];
+              groupValues[`max${camelField}`] = jsonAggregateValue(result._max[field]);
             }
           }
 
@@ -962,13 +978,6 @@ export abstract class PrismaAggregateEndpoint<
       // A field-count request keeps the envelope the in-memory path gives it on
       // every adapter: the groups, with no overall row count it did not ask for.
       if (countedFields.length) {
-        // JSON cannot carry a bigint (a BigInt group key, or `sum` / `min` /
-        // `max` over a BigInt column). Before field counts ran in the database
-        // such a request was answered from rows, which never yields one: keep
-        // answering it so.
-        if (groups.some((group) => hasBigInt(group.key) || hasBigInt(group.values))) {
-          return computeAggregations(await model.findMany({ where }), options);
-        }
         return page;
       }
 

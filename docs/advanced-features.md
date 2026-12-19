@@ -680,9 +680,20 @@ Narrow such a request with filters when the table is large. Everything else
 (`count=*`, `count=<field>`, `sum`, `avg`, `min`, `max`, grouped or not) is
 computed by the database; grouped results are then ordered and paged in
 memory, and if the database call fails the adapter falls back to reading the
-rows. A `count=<field>` request is also answered from rows when its result
-holds a BigInt (a BigInt group key, or `sum` / `min` / `max` over a BigInt
-column), which a JSON response cannot carry.
+rows.
+
+Prisma returns a BigInt column's values as JS bigints, which JSON cannot
+carry, so the Prisma adapter converts them. A BigInt group key is a string
+(`{ "ownerId": "9007199254740993" }`): exact at any size, and the form every
+group key has on the memory and drizzle adapters. `sum`, `min` and `max` over
+a BigInt column are numbers, as the response schema declares: exact up to
+`Number.MAX_SAFE_INTEGER` (2^53 − 1) and rounded to the nearest double beyond
+it, so a value's type never depends on its size. Don't read the `min` / `max`
+of a BigInt id column (a snowflake id, say) as the id itself; group by the
+column when you need its exact value. Where aggregates are computed from the
+rows instead (the memory and drizzle adapters, and `countDistinct` / `having`
+requests on Prisma), only JS numbers are summed and compared: `sum` over a
+column of JS bigints is 0 and its `min` / `max` are `null`.
 
 ---
 
