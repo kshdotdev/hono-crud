@@ -177,6 +177,20 @@ export interface ConformanceCapabilities {
    *   `AdapterContext.inspectAggregateRowReads` so the cell can prove it.
    */
   aggregateFieldCounts: 'in-memory' | 'native';
+  /**
+   * Which rows of one `batchCreate` request share their timestamps. On every
+   * leg a row's own `createdAt` and `updatedAt` are the same instant; this
+   * says how far that instant reaches.
+   *
+   * 'batch': the library stamps the rows (`Model.timestamps`) and reads the
+   *   clock once for the whole request, so every row of a batch carries the
+   *   same instant (memory, drizzle).
+   * 'row': the library stamps nothing; Prisma Client fills `@default(now())`
+   *   and `@updatedAt` itself, once per statement, and the adapter's
+   *   `batchCreate` issues one `create` per row. Each row therefore has its
+   *   own instant (prisma).
+   */
+  batchCreateInstant: 'batch' | 'row';
 }
 
 /** A single audit-store entry as the conformance suite inspects it. */

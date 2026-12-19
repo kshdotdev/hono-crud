@@ -622,6 +622,9 @@ export const prismaConformance: AdapterDescriptor = {
     // `?count=<field>` is a per-field `_count` in Prisma's `aggregate` /
     // `groupBy`; `inspectAggregateRowReads` lets the cell prove no row was read.
     aggregateFieldCounts: 'native',
+    // Timestamps are Prisma Client's (`@default(now())` / `@updatedAt`), filled
+    // per statement, and `batchCreate` runs one `create` per row.
+    batchCreateInstant: 'row',
   },
   tenant: {
     field: 'status',

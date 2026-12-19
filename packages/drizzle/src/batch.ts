@@ -44,8 +44,8 @@ export abstract class DrizzleBatchCreateEndpoint<
   }
 
   /** Column-aware managed timestamp (Date / epoch ms / ISO string) — see `timestamps.ts`. */
-  protected override managedTimestampValue(field: string): unknown {
-    return resolveTimestampValue(getColumn(this.getTable(), field));
+  protected override managedTimestampValue(field: string, now: number = Date.now()): unknown {
+    return resolveTimestampValue(getColumn(this.getTable(), field), new Date(now));
   }
 
   override async batchCreate(
@@ -53,9 +53,12 @@ export abstract class DrizzleBatchCreateEndpoint<
   ): Promise<InferModelRow<M['model']>[]> {
     const table = this.getTable();
 
-    // Resolve managed write-time fields (Model.id strategy + timestamps).
+    // Resolve managed write-time fields (Model.id strategy + timestamps). The
+    // batch is one INSERT, so the clock is read once and every row carries the
+    // same instant, as a column default of CURRENT_TIMESTAMP would give it.
+    const now = Date.now();
     const records = items.map((item) =>
-      this.applyManagedInsertFields(item as Record<string, unknown>, 'drizzle'),
+      this.applyManagedInsertFields(item as Record<string, unknown>, 'drizzle', undefined, now),
     );
 
     const result = await cast<InferModelRow<M['model']>>(this.getDb())
@@ -91,8 +94,8 @@ export abstract class DrizzleBatchUpdateEndpoint<
   }
 
   /** Column-aware managed timestamp (Date / epoch ms / ISO string) — see `timestamps.ts`. */
-  protected override managedTimestampValue(field: string): unknown {
-    return resolveTimestampValue(getColumn(this.getTable(), field));
+  protected override managedTimestampValue(field: string, now: number = Date.now()): unknown {
+    return resolveTimestampValue(getColumn(this.getTable(), field), new Date(now));
   }
 
   protected getColumn(field: string): DrizzleColumn {
@@ -163,8 +166,8 @@ export abstract class DrizzleBatchDeleteEndpoint<
   }
 
   /** Column-aware managed timestamp (Date / epoch ms / ISO string) — see `timestamps.ts`. */
-  protected override managedTimestampValue(field: string): unknown {
-    return resolveTimestampValue(getColumn(this.getTable(), field));
+  protected override managedTimestampValue(field: string, now: number = Date.now()): unknown {
+    return resolveTimestampValue(getColumn(this.getTable(), field), new Date(now));
   }
 
   protected getColumn(field: string): DrizzleColumn {
