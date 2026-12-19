@@ -1359,18 +1359,28 @@ describe('Prisma Adapter', () => {
       expect(JSON.stringify(byOwner)).toContain('"ownerId":"7"');
       expect(grouped.delegate.findMany).not.toHaveBeenCalled();
 
-      // `max` over a BigInt column is the database's value. From rows it was
-      // null: the in-memory path compares JS numbers only.
+      // `sum` / `min` / `max` over a BigInt column are the database's values.
+      // From rows they were 0 / null / null: the in-memory path sums and
+      // compares JS numbers only.
       const ungrouped = nativeEndpoint({
-        aggregate: { _count: { _all: 2, age: 1 }, _max: { views: BigInt(9) } },
+        aggregate: {
+          _count: { _all: 2, age: 1 },
+          _sum: { views: BigInt(12) },
+          _min: { views: BigInt(3) },
+          _max: { views: BigInt(9) },
+        },
       });
-      const maxViews = await ungrouped.endpoint.aggregate({
+      const overViews = await ungrouped.endpoint.aggregate({
         aggregations: [
           { operation: 'count', field: 'age' },
+          { operation: 'sum', field: 'views' },
+          { operation: 'min', field: 'views' },
           { operation: 'max', field: 'views' },
         ],
       });
-      expect(maxViews).toEqual({ values: { countAge: 1, maxViews: 9 } });
+      expect(overViews).toEqual({
+        values: { countAge: 1, sumViews: 12, minViews: 3, maxViews: 9 },
+      });
       expect(ungrouped.delegate.findMany).not.toHaveBeenCalled();
     });
 
