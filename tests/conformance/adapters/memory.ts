@@ -53,9 +53,11 @@ import type {
   AdapterContext,
   AdapterDescriptor,
   ConformanceAuditEntry,
+  ConformanceBigIntRow,
   HookRecorder,
 } from '../contract';
 import {
+  BIG_INT_SCHEMA,
   CONFORMANCE_FILTER_CONFIG,
   buildConformanceSchema,
   buildEncryptionKeyProvider,
@@ -74,6 +76,7 @@ type Item = z.infer<typeof schema>;
 
 const TABLE = 'conformance_items';
 const ENC_TABLE = 'conformance_enc';
+const BIG_TABLE = 'conformance_big';
 
 const baseModel = defineModel({
   tableName: TABLE,
@@ -254,6 +257,14 @@ class ItemExport extends MemoryExportEndpoint {
 }
 class ItemAggregate extends MemoryAggregateEndpoint {
   _meta = baseMeta;
+}
+// BigInt model: the store keeps whatever `seedBigIntRows` puts in it, so its
+// rows hold JS bigints.
+const bigMeta = defineMeta({
+  model: defineModel({ tableName: BIG_TABLE, schema: BIG_INT_SCHEMA, primaryKeys: ['id'] }),
+});
+class BigItemAggregate extends MemoryAggregateEndpoint {
+  _meta = bigMeta;
 }
 class ItemUpsert extends MemoryUpsertEndpoint {
   _meta = baseMeta;
@@ -567,6 +578,7 @@ async function setup(): Promise<AdapterContext> {
     export: ItemExport,
     aggregate: ItemAggregate,
   });
+  registerCrud(app, '/big-items', { aggregate: BigItemAggregate });
   registerCrud(app, '/tenant-items', {
     create: TenantCreate,
     list: TenantList,
@@ -654,6 +666,13 @@ async function setup(): Promise<AdapterContext> {
       return row?.[field];
     },
     inspectAudit: () => auditStore.getAllLogs() as ConformanceAuditEntry[],
+    // `reset()` clears every store, this one included.
+    seedBigIntRows: async (rows) => {
+      const store = getStore<ConformanceBigIntRow>(BIG_TABLE);
+      for (const row of rows) {
+        store.set(row.id, { ...row });
+      }
+    },
   };
 }
 
@@ -675,6 +694,7 @@ export const memoryConformance: AdapterDescriptor = {
     versionHistory: true,
     // Every aggregate runs through core's `computeAggregations`.
     aggregateFieldCounts: 'in-memory',
+    aggregateBigIntValues: 'skipped',
   },
   tenant: {
     field: 'tenantId',

@@ -22,7 +22,13 @@ import {
   resolvePrismaDelegateName,
 } from '@hono-crud/prisma/helpers';
 import { Hono } from 'hono';
-import { type AggregateOptions, defineModel, fromHono, registerCrud } from 'hono-crud';
+import {
+  type AggregateOptions,
+  type AggregateResult,
+  defineModel,
+  fromHono,
+  registerCrud,
+} from 'hono-crud';
 import {
   MemoryVersioningStorage,
   createVersionManager,
@@ -1129,13 +1135,22 @@ describe('Prisma Adapter', () => {
         id: z.string(),
         role: z.string(),
         age: z.number().nullable(),
+        // BigInt columns: Prisma hands their values back as JS bigints.
+        ownerId: z.bigint().nullable().optional(),
+        views: z.bigint().nullable().optional(),
       }),
       primaryKeys: ['id'],
     });
 
+    interface AggregateResponse {
+      success: boolean;
+      result: AggregateResult;
+    }
+
     // A delegate with native `aggregate` / `groupBy`. The shared mock has
     // neither, so it only exercises the in-memory fallback. `findMany` is a
-    // spy: a call means the request was computed in memory.
+    // spy: a call means the request was computed in memory. `request` sends a
+    // real request to the endpoint, so the response is serialised too.
     function nativeEndpoint(native: { aggregate?: unknown; groupBy?: unknown[] }) {
       const delegate = {
         create: vi.fn(),
@@ -1150,7 +1165,14 @@ describe('Prisma Adapter', () => {
         _meta = { model: ItemModel };
         prisma = { item: delegate } as unknown as PrismaClientShape;
       }
-      return { endpoint: new ItemAggregate(), delegate };
+      const app = new Hono();
+      app.get('/items/aggregate', async (c) => {
+        const endpoint = new ItemAggregate();
+        endpoint.setContext(c);
+        return endpoint.handle();
+      });
+      const request = (query: string) => app.request(`/items/aggregate?${query}`);
+      return { endpoint: new ItemAggregate(), delegate, request };
     }
 
     it('selects the named field in _count and returns only count<Field>', async () => {
@@ -1319,16 +1341,12 @@ describe('Prisma Adapter', () => {
       expect(inherited.delegate.aggregate).not.toHaveBeenCalled();
     });
 
-    it('answers a field count from rows when the native result holds a bigint', async () => {
-      // A bigint cannot go into a JSON response. Rows never yield one: group
-      // keys become strings and only numbers are summed or compared.
+    it('answers a field count in the database when the native result holds a bigint', async () => {
+      // Such a request used to be answered from rows, to keep the bigint out
+      // of the JSON response. Its group key is the string it was then.
       const grouped = nativeEndpoint({
         groupBy: [{ ownerId: BigInt(7), _count: { _all: 2, age: 1 } }],
       });
-      grouped.delegate.findMany.mockResolvedValue([
-        { id: '1', role: 'user', age: 30, ownerId: BigInt(7) },
-        { id: '2', role: 'guest', age: null, ownerId: BigInt(7) },
-      ]);
       const byOwner = await grouped.endpoint.aggregate({
         aggregations: [{ operation: 'count', field: 'age' }],
         groupBy: ['ownerId'],
@@ -1339,18 +1357,220 @@ describe('Prisma Adapter', () => {
         totalGroups: 1,
       });
       expect(JSON.stringify(byOwner)).toContain('"ownerId":"7"');
+      expect(grouped.delegate.findMany).not.toHaveBeenCalled();
 
+      // `sum` / `min` / `max` over a BigInt column are the database's values.
+      // From rows they were 0 / null / null: the in-memory path sums and
+      // compares JS numbers only.
       const ungrouped = nativeEndpoint({
-        aggregate: { _count: { _all: 2, age: 1 }, _max: { views: BigInt(9) } },
+        aggregate: {
+          _count: { _all: 2, age: 1 },
+          _sum: { views: BigInt(12) },
+          _min: { views: BigInt(3) },
+          _max: { views: BigInt(9) },
+        },
       });
-      const maxViews = await ungrouped.endpoint.aggregate({
+      const overViews = await ungrouped.endpoint.aggregate({
         aggregations: [
           { operation: 'count', field: 'age' },
+          { operation: 'sum', field: 'views' },
+          { operation: 'min', field: 'views' },
           { operation: 'max', field: 'views' },
         ],
       });
-      expect(maxViews).toEqual({ values: { countAge: 1, maxViews: null } });
-      expect(ungrouped.delegate.findMany).toHaveBeenCalledTimes(1);
+      expect(overViews).toEqual({
+        values: { countAge: 1, sumViews: 12, minViews: 3, maxViews: 9 },
+      });
+      expect(ungrouped.delegate.findMany).not.toHaveBeenCalled();
+    });
+
+    // Prisma returns a JS bigint for a BigInt column: as a group key, and from
+    // `_sum` / `_min` / `_max`. `JSON.stringify` throws on one, so these send a
+    // real request: the response body has to be built, not only the result.
+    describe('BigInt columns', () => {
+      it('answers ?count=*&groupBy=<BigInt column> with the group key as a string', async () => {
+        const { request, delegate } = nativeEndpoint({
+          groupBy: [
+            { ownerId: BigInt(7), _count: 2 },
+            { ownerId: BigInt('9007199254740993'), _count: 1 },
+            { ownerId: null, _count: 4 },
+          ],
+        });
+
+        const response = await request('count=*&groupBy=ownerId');
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          success: true,
+          result: {
+            values: { count: 7 },
+            groups: [
+              { key: { ownerId: '7' }, values: { count: 2 } },
+              // Above Number.MAX_SAFE_INTEGER: the string keeps every digit.
+              { key: { ownerId: '9007199254740993' }, values: { count: 1 } },
+              { key: { ownerId: null }, values: { count: 4 } },
+            ],
+            totalGroups: 3,
+          },
+        });
+        expect(delegate.findMany).not.toHaveBeenCalled();
+      });
+
+      it('answers ?sum=<BigInt column> with a number', async () => {
+        const { request, delegate } = nativeEndpoint({
+          aggregate: { _count: 3, _sum: { views: BigInt(350) } },
+        });
+
+        const response = await request('sum=views');
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          success: true,
+          result: { values: { count: 3, sumViews: 350 }, groups: [] },
+        });
+        expect(delegate.findMany).not.toHaveBeenCalled();
+      });
+
+      it('answers ?min=<BigInt column>&max=<BigInt column> with numbers', async () => {
+        const { request, delegate } = nativeEndpoint({
+          aggregate: { _count: 3, _min: { views: BigInt(50) }, _max: { views: BigInt(200) } },
+        });
+
+        const response = await request('min=views&max=views');
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          success: true,
+          result: { values: { count: 3, minViews: 50, maxViews: 200 }, groups: [] },
+        });
+        expect(delegate.findMany).not.toHaveBeenCalled();
+      });
+
+      it('answers a grouped sum / min / max over a BigInt column with numbers', async () => {
+        const { request, delegate } = nativeEndpoint({
+          groupBy: [
+            {
+              role: 'user',
+              _count: 2,
+              _sum: { views: BigInt(300) },
+              _min: { views: BigInt(100) },
+              _max: { views: BigInt(200) },
+            },
+            // No views in the group: Prisma reports null for each.
+            {
+              role: 'guest',
+              _count: 1,
+              _sum: { views: null },
+              _min: { views: null },
+              _max: { views: null },
+            },
+          ],
+        });
+
+        const response = await request('sum=views&min=views&max=views&groupBy=role');
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          success: true,
+          result: {
+            values: { count: 3 },
+            groups: [
+              {
+                key: { role: 'user' },
+                values: { count: 2, sumViews: 300, minViews: 100, maxViews: 200 },
+              },
+              {
+                key: { role: 'guest' },
+                values: { count: 1, sumViews: 0, minViews: null, maxViews: null },
+              },
+            ],
+            totalGroups: 2,
+          },
+        });
+        expect(delegate.findMany).not.toHaveBeenCalled();
+      });
+
+      it('sorts groups by a sum over a BigInt column', async () => {
+        const { request, delegate } = nativeEndpoint({
+          groupBy: [
+            { role: 'guest', _count: 1, _sum: { views: BigInt(50) } },
+            { role: 'user', _count: 2, _sum: { views: BigInt(300) } },
+            { role: 'admin', _count: 1, _sum: { views: BigInt(120) } },
+          ],
+        });
+
+        const response = await request(
+          'sum=views&groupBy=role&orderBy=sumViews&orderDirection=desc&limit=2',
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          success: true,
+          result: {
+            values: { count: 4 },
+            groups: [
+              { key: { role: 'user' }, values: { count: 2, sumViews: 300 } },
+              { key: { role: 'admin' }, values: { count: 1, sumViews: 120 } },
+            ],
+            totalGroups: 3,
+          },
+        });
+        // The database's sums, not ones recomputed from rows.
+        expect(delegate.findMany).not.toHaveBeenCalled();
+      });
+
+      it('answers a field count grouped by a BigInt column, with a sum over one', async () => {
+        const { request, delegate } = nativeEndpoint({
+          groupBy: [
+            { ownerId: BigInt(7), _count: { _all: 2, age: 1 }, _sum: { views: BigInt(350) } },
+            {
+              ownerId: BigInt('9007199254740993'),
+              _count: { _all: 1, age: 1 },
+              _sum: { views: null },
+            },
+          ],
+        });
+
+        const response = await request('count=age&sum=views&groupBy=ownerId');
+
+        expect(response.status).toBe(200);
+        // The field-count envelope: the groups, with no overall row count.
+        expect(await response.json()).toEqual({
+          success: true,
+          result: {
+            groups: [
+              { key: { ownerId: '7' }, values: { countAge: 1, sumViews: 350 } },
+              { key: { ownerId: '9007199254740993' }, values: { countAge: 1, sumViews: 0 } },
+            ],
+            totalGroups: 2,
+          },
+        });
+        expect(delegate.findMany).not.toHaveBeenCalled();
+      });
+
+      it('rounds a BigInt aggregate beyond Number.MAX_SAFE_INTEGER to the nearest number', async () => {
+        const { request } = nativeEndpoint({
+          aggregate: {
+            _count: 2,
+            _sum: { views: BigInt('9007199254740993') },
+            _min: { views: BigInt('-9007199254740993') },
+            _max: { views: BigInt('9223372036854775807') },
+          },
+        });
+
+        const response = await request('sum=views&min=views&max=views');
+
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as AggregateResponse;
+        // 2^53 + 1 and its negative round to ±2^53; the largest value a BigInt
+        // column holds, 2^63 - 1, rounds to 2^63.
+        expect(body.result.values).toEqual({
+          count: 2,
+          sumViews: 2 ** 53,
+          minViews: -(2 ** 53),
+          maxViews: 2 ** 63,
+        });
+      });
     });
   });
 

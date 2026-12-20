@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import type { AdapterContext, AdapterDescriptor, CtxGetter } from '../contract';
+import { registerAggregateBigIntCells } from './aggregate-bigint';
 import { registerAggregateQueryCells } from './aggregate-query';
 import { registerBatchTenantScopingCells } from './batch-tenant-scoping';
 import { registerBulkPatchCells } from './bulk-patch';
@@ -68,6 +69,7 @@ export function registerConformanceCells(descriptor: AdapterDescriptor): void {
   registerCursorPaginationCells(descriptor, ctx);
   registerBulkPatchCells(descriptor, ctx);
   registerAggregateQueryCells(descriptor, ctx);
+  registerAggregateBigIntCells(descriptor, ctx);
   registerEncryptionCells(descriptor, ctx);
   registerEventCells(descriptor, ctx);
 }

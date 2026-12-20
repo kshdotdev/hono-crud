@@ -58,6 +58,18 @@ export function buildEncryptionSchema(timestampKind: ConformanceTimestampKind) {
   });
 }
 
+/**
+ * The BigInt model (`/big-items`, aggregate verb only): two columns whose
+ * values are JS bigints on every leg. It is a model of its own because a row
+ * holding a bigint cannot be returned as JSON, which every other cell's
+ * `/items` responses would have to do.
+ */
+export const BIG_INT_SCHEMA = z.object({
+  id: z.string(),
+  ownerId: z.bigint(),
+  amount: z.bigint().nullable(),
+});
+
 export function buildConformanceSchema(timestampKind: ConformanceTimestampKind) {
   const timestamp = timestampKind === 'epoch-ms' ? z.number() : z.string();
   return z.object({

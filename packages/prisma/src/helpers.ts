@@ -65,15 +65,17 @@ export interface PrismaModelOperations<Row = Record<string, unknown>> {
  * `_count` is a number for `_count: true`, or a map for a per-field select
  * (`_count: { _all: true, age: true }`) holding the row count under `_all`
  * and each named field's non-null count under its name. The per-operation
- * maps hold `number | null` per selected field, and groupBy rows additionally
- * carry the group-key columns (the index signature).
+ * maps hold `number | null` per selected field, except that `_sum` / `_min` /
+ * `_max` over a BigInt column hold a JS `bigint` (`_avg` is a float for it).
+ * groupBy rows additionally carry the group-key columns (the index
+ * signature), a `bigint` again for a BigInt column.
  */
 export interface PrismaAggregateRow {
   _count?: number | Record<string, number | undefined>;
-  _sum?: Record<string, number | null>;
+  _sum?: Record<string, number | bigint | null>;
   _avg?: Record<string, number | null>;
-  _min?: Record<string, number | null>;
-  _max?: Record<string, number | null>;
+  _min?: Record<string, number | bigint | null>;
+  _max?: Record<string, number | bigint | null>;
   [groupKey: string]: unknown;
 }
 
