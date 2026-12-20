@@ -654,6 +654,9 @@ export const prismaConformance: AdapterDescriptor = {
     // `_sum` / `_min` / `_max` over a BigInt column are computed by Postgres
     // and returned by the adapter as numbers.
     aggregateBigIntValues: 'number',
+    // Timestamps are Prisma Client's (`@default(now())` / `@updatedAt`), filled
+    // per statement, and `batchCreate` runs one `create` per row.
+    batchCreateInstant: 'row',
   },
   tenant: {
     field: 'status',

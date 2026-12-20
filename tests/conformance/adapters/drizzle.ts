@@ -956,6 +956,8 @@ export const drizzleConformance: AdapterDescriptor = {
     // to core's `computeAggregations`.
     aggregateFieldCounts: 'in-memory',
     aggregateBigIntValues: 'skipped',
+    // `Model.timestamps: true`: the library stamps a batch from one clock read.
+    batchCreateInstant: 'batch',
   },
   tenant: {
     field: 'tenantId',

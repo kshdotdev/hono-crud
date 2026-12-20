@@ -1237,11 +1237,15 @@ export interface Model<
    *
    * Enforced uniformly by every adapter:
    * - INSERT paths (create / batchCreate / upsert-insert / clone): when
-   *   the field is not explicitly supplied by the caller, both
-   *   `createdAt` and `updatedAt` are set to `Date.now()`.
+   *   the field is not explicitly supplied by the caller, `createdAt` and
+   *   `updatedAt` are both set to the instant of the insert. The clock is
+   *   read once per inserted row, so a new row's `updatedAt` equals its
+   *   `createdAt`; `batchCreate` reads it once per request, so every row
+   *   of one batch carries the same instant.
    * - UPDATE paths (update / batchUpdate / upsert-update): `updatedAt` is
-   *   ALWAYS set to `Date.now()` (server-managed; any client-supplied
-   *   value is ignored). `createdAt` is never touched on update.
+   *   ALWAYS set to the instant of the update (server-managed; any
+   *   client-supplied value is ignored). `createdAt` is never touched on
+   *   update.
    *
    * @example
    * ```ts

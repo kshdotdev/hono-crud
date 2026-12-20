@@ -1,4 +1,5 @@
 import {
+  DrizzleBatchCreateEndpoint,
   DrizzleCloneEndpoint,
   DrizzleCreateEndpoint,
   type DrizzleDatabaseConstraint,
@@ -42,6 +43,7 @@ import type { IdStrategy } from 'hono-crud';
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { withTickingClock } from './ticking-clock';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -387,6 +389,119 @@ describe('Model.timestamps', () => {
     expect(body.result.createdAt).toBe(body.result.updatedAt);
   });
 
+  it('true => create stamps createdAt and updatedAt from one clock read', async () => {
+    // Under a clock that advances on every read, two reads can never agree:
+    // the two fields are equal only if they come from the same read.
+    const app = memoryApp({ timestamps: true });
+    const item = await withTickingClock(async () => {
+      const res = await app.request('/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'a' }),
+      });
+      return ((await res.json()) as { result: Item }).result;
+    });
+    expect(typeof item.createdAt).toBe('number');
+    expect(item.updatedAt).toBe(item.createdAt);
+  });
+
+  it('upsert-insert and clone stamp the new row from one clock read', async () => {
+    const app = memoryApp({ timestamps: true });
+    const { upserted, cloned } = await withTickingClock(async () => {
+      const u = await app.request('/items/upsert', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'a', email: 'a@x.io' }),
+      });
+      const upserted = ((await u.json()) as { result: Item }).result;
+      const cl = await app.request(`/items/${upserted.id}/clone`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      return { upserted, cloned: ((await cl.json()) as { result: Item }).result };
+    });
+    expect(typeof upserted.createdAt).toBe('number');
+    expect(upserted.updatedAt).toBe(upserted.createdAt);
+    expect(typeof cloned.createdAt).toBe('number');
+    expect(cloned.updatedAt).toBe(cloned.createdAt);
+    // The clone is its own write, stamped after its source.
+    expect(cloned.createdAt!).toBeGreaterThan(upserted.createdAt!);
+  });
+
+  it('batchCreate stamps every row of one batch with the same instant', async () => {
+    const app = memoryApp({ timestamps: true });
+    const batch = async (names: string[]): Promise<Item[]> => {
+      const res = await app.request('/items/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: names.map((name) => ({ name })) }),
+      });
+      return ((await res.json()) as { result: { created: Item[] } }).result.created;
+    };
+    const { first, second } = await withTickingClock(async () => ({
+      first: await batch(['a', 'b', 'c']),
+      second: await batch(['d', 'e']),
+    }));
+
+    expect(first).toHaveLength(3);
+    expect(typeof first[0].createdAt).toBe('number');
+    expect(new Set(first.flatMap((row) => [row.createdAt, row.updatedAt])).size).toBe(1);
+    expect(new Set(second.flatMap((row) => [row.createdAt, row.updatedAt])).size).toBe(1);
+    // One instant per batch, not per process: a later batch is stamped later.
+    expect(second[0].createdAt!).toBeGreaterThan(first[0].createdAt!);
+  });
+
+  it('an override of the one-argument managedTimestampValue(field) still decides each value', async () => {
+    const model = defineModel({
+      tableName: 'items',
+      schema: ItemSchema,
+      primaryKeys: ['id'],
+      timestamps: true,
+    });
+    const meta = defineMeta({ model });
+    const asked: string[] = [];
+    // Written against the hook as it was before it received the instant: it
+    // ignores the second argument, and each field gets what it returns.
+    class LegacyCreate extends MemoryCreateEndpoint<any, typeof meta> {
+      _meta = meta;
+      protected override managedTimestampValue(field: string): unknown {
+        asked.push(field);
+        return field === 'createdAt' ? 111 : 222;
+      }
+    }
+    // Delegating to the default with one argument still yields epoch ms.
+    class DelegatingCreate extends MemoryCreateEndpoint<any, typeof meta> {
+      _meta = meta;
+      protected override managedTimestampValue(field: string): unknown {
+        return super.managedTimestampValue(field);
+      }
+    }
+    const app = fromHono(new Hono());
+    app.post('/legacy', LegacyCreate as any);
+    app.post('/delegating', DelegatingCreate as any);
+    const post = async (path: string): Promise<Item> => {
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'a' }),
+      });
+      return ((await res.json()) as { result: Item }).result;
+    };
+
+    const legacy = await post('/legacy');
+    expect(asked).toEqual(['createdAt', 'updatedAt']);
+    expect(legacy.createdAt).toBe(111);
+    expect(legacy.updatedAt).toBe(222);
+
+    const before = Date.now();
+    const delegating = await post('/delegating');
+    expect(typeof delegating.createdAt).toBe('number');
+    expect(delegating.createdAt!).toBeGreaterThanOrEqual(before);
+    expect(typeof delegating.updatedAt).toBe('number');
+    expect(delegating.updatedAt!).toBeGreaterThanOrEqual(before);
+  });
+
   it('true => update bumps updatedAt, leaves createdAt untouched', async () => {
     const app = memoryApp({ timestamps: true });
     const c = await app.request('/items', {
@@ -553,5 +668,227 @@ describe('Model.timestamps', () => {
     const filled = applyManagedInsertFields({ id: 'x', name: 'a' }, model, 'memory');
     expect(typeof filled.createdAt).toBe('number');
     expect(filled.createdAt).toBe(filled.updatedAt);
+  });
+
+  it('resolver: an insert reads the clock once and hands that instant to the hook', async () => {
+    const model = { id: 'uuid' as const, primaryKeys: ['id'] as string[], timestamps: true };
+
+    await withTickingClock(async (clock) => {
+      const seen: Array<{ field: string; now: unknown }> = [];
+      const stamped = applyManagedInsertFields(
+        { id: 'x', name: 'a' },
+        model,
+        'memory',
+        undefined,
+        (field: string, now?: number) => {
+          seen.push({ field, now });
+          return `${field}@${now}`;
+        },
+      );
+      const reads = [...clock.reads];
+      expect(reads).toHaveLength(1);
+      expect(seen).toEqual([
+        { field: 'createdAt', now: reads[0] },
+        { field: 'updatedAt', now: reads[0] },
+      ]);
+      // The hook still owns the representation of each field.
+      expect(stamped.createdAt).toBe(`createdAt@${reads[0]}`);
+      expect(stamped.updatedAt).toBe(`updatedAt@${reads[0]}`);
+    });
+
+    await withTickingClock(async (clock) => {
+      // Default hook: both fields are that one read, as epoch ms.
+      const plain = applyManagedInsertFields({ id: 'x', name: 'a' }, model, 'memory');
+      const reads = [...clock.reads];
+      expect(reads).toHaveLength(1);
+      expect(plain.createdAt).toBe(reads[0]);
+      expect(plain.updatedAt).toBe(reads[0]);
+    });
+
+    await withTickingClock(async (clock) => {
+      // A caller stamping several rows as one write supplies the instant
+      // itself; the clock is then not read at all.
+      const rows = ['x', 'y'].map((id) =>
+        applyManagedInsertFields({ id }, model, 'memory', undefined, undefined, 1234),
+      );
+      expect([...clock.reads]).toHaveLength(0);
+      expect(rows.map((row) => [row.createdAt, row.updatedAt])).toEqual([
+        [1234, 1234],
+        [1234, 1234],
+      ]);
+    });
+
+    await withTickingClock(async (clock) => {
+      // Nothing to stamp, no clock read: timestamps off, or both supplied.
+      applyManagedInsertFields({ id: 'x' }, { ...model, timestamps: undefined }, 'memory');
+      applyManagedInsertFields({ id: 'x', createdAt: 1, updatedAt: 2 }, model, 'memory');
+      expect([...clock.reads]).toHaveLength(0);
+    });
+  });
+
+  it('resolver: an update reads the clock once and hands that instant to the hook', async () => {
+    await withTickingClock(async (clock) => {
+      const seen: Array<{ field: string; now: unknown }> = [];
+      const bumped = applyManagedUpdateFields(
+        { name: 'a' },
+        { timestamps: true },
+        (field: string, now?: number) => {
+          seen.push({ field, now });
+          return `${field}@${now}`;
+        },
+      );
+      const reads = [...clock.reads];
+      expect(reads).toHaveLength(1);
+      expect(seen).toEqual([{ field: 'updatedAt', now: reads[0] }]);
+      expect((bumped as Record<string, unknown>).updatedAt).toBe(`updatedAt@${reads[0]}`);
+    });
+  });
+});
+
+// ============================================================================
+// Model.timestamps on Drizzle: one instant, in each column's representation
+// ============================================================================
+
+describe('Model.timestamps (Drizzle column representations)', () => {
+  // `number` columns: plain integers holding epoch milliseconds.
+  const numeric = sqliteTable('ts_numeric', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    createdAt: integer('created_at'),
+    updatedAt: integer('updated_at'),
+  });
+  // One row, two representations: a `date` column (Drizzle converts a Date)
+  // and a `string` column (an ISO-8601 string).
+  const mixed = sqliteTable('ts_mixed', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }),
+    updatedAt: text('updated_at'),
+  });
+
+  const client = createClient({ url: ':memory:' });
+  const db = drizzle(client);
+
+  const numericMeta = defineMeta({
+    model: defineModel({
+      tableName: 'ts_numeric',
+      schema: z.object({
+        id: z.string(),
+        name: z.string(),
+        createdAt: z.number().optional(),
+        updatedAt: z.number().optional(),
+      }),
+      primaryKeys: ['id'],
+      table: numeric,
+      timestamps: true,
+    }),
+  });
+  const mixedMeta = defineMeta({
+    model: defineModel({
+      tableName: 'ts_mixed',
+      schema: z.object({
+        id: z.string(),
+        name: z.string(),
+        createdAt: z.coerce.date().optional(),
+        updatedAt: z.string().optional(),
+      }),
+      primaryKeys: ['id'],
+      table: mixed,
+      timestamps: true,
+    }),
+  });
+
+  class NumericCreate extends DrizzleCreateEndpoint<any, typeof numericMeta> {
+    _meta = numericMeta;
+    db = db as unknown as DrizzleDatabaseConstraint;
+  }
+  class NumericBatchCreate extends DrizzleBatchCreateEndpoint<any, typeof numericMeta> {
+    _meta = numericMeta;
+    db = db as unknown as DrizzleDatabaseConstraint;
+  }
+  class MixedCreate extends DrizzleCreateEndpoint<any, typeof mixedMeta> {
+    _meta = mixedMeta;
+    db = db as unknown as DrizzleDatabaseConstraint;
+  }
+  class MixedBatchCreate extends DrizzleBatchCreateEndpoint<any, typeof mixedMeta> {
+    _meta = mixedMeta;
+    db = db as unknown as DrizzleDatabaseConstraint;
+  }
+
+  const app = fromHono(new Hono());
+  app.post('/numeric/batch', NumericBatchCreate as any);
+  app.post('/numeric', NumericCreate as any);
+  app.post('/mixed/batch', MixedBatchCreate as any);
+  app.post('/mixed', MixedCreate as any);
+
+  const post = (path: string, body: unknown) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    await db.run(
+      sql`CREATE TABLE ts_numeric (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER, updated_at INTEGER)`,
+    );
+    await db.run(
+      sql`CREATE TABLE ts_mixed (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER, updated_at TEXT)`,
+    );
+  });
+
+  beforeEach(async () => {
+    await db.delete(numeric);
+    await db.delete(mixed);
+  });
+
+  it('number columns: create writes one instant as epoch ms to both', async () => {
+    const res = await withTickingClock(() => post('/numeric', { name: 'a' }));
+    expect(res.status).toBe(201);
+
+    const [row] = await db.select().from(numeric);
+    expect(typeof row.createdAt).toBe('number');
+    expect(row.updatedAt).toBe(row.createdAt);
+  });
+
+  it('date + string columns: create writes one instant in each representation', async () => {
+    const res = await withTickingClock(() => post('/mixed', { name: 'a' }));
+    expect(res.status).toBe(201);
+
+    // Through Drizzle: the `timestamp_ms` column reads back as a Date, the
+    // text column as the ISO string that was bound.
+    const [row] = await db.select().from(mixed);
+    expect(row.createdAt).toBeInstanceOf(Date);
+    expect(typeof row.updatedAt).toBe('string');
+    expect(row.updatedAt).toBe(row.createdAt?.toISOString());
+
+    // At rest: epoch ms in the integer column.
+    const raw = await client.execute('SELECT created_at, updated_at FROM ts_mixed');
+    expect(raw.rows[0].created_at).toBe(row.createdAt?.getTime());
+    expect(Date.parse(String(raw.rows[0].updated_at))).toBe(row.createdAt?.getTime());
+  });
+
+  it('batchCreate writes one instant to every row of the batch', async () => {
+    const { numericRes, mixedRes } = await withTickingClock(async () => ({
+      numericRes: await post('/numeric/batch', { items: [{ name: 'a' }, { name: 'b' }] }),
+      mixedRes: await post('/mixed/batch', { items: [{ name: 'c' }, { name: 'd' }] }),
+    }));
+    expect(numericRes.status).toBe(201);
+    expect(mixedRes.status).toBe(201);
+
+    const numericRows = await db.select().from(numeric);
+    expect(numericRows).toHaveLength(2);
+    expect(typeof numericRows[0].createdAt).toBe('number');
+    expect(new Set(numericRows.flatMap((row) => [row.createdAt, row.updatedAt])).size).toBe(1);
+
+    const mixedRows = await db.select().from(mixed);
+    expect(mixedRows).toHaveLength(2);
+    expect(mixedRows[0].createdAt).toBeInstanceOf(Date);
+    expect(
+      new Set(mixedRows.flatMap((row) => [row.createdAt?.toISOString(), row.updatedAt])).size,
+    ).toBe(1);
+
+    // Each batch is its own write: the second was stamped after the first.
+    expect(mixedRows[0].createdAt?.getTime()).toBeGreaterThan(numericRows[0].createdAt ?? 0);
   });
 });

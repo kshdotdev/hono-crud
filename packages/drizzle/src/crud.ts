@@ -110,8 +110,8 @@ export abstract class DrizzleCreateEndpoint<
   }
 
   /** Column-aware managed timestamp (Date / epoch ms / ISO string) — see `timestamps.ts`. */
-  protected override managedTimestampValue(field: string): unknown {
-    return resolveTimestampValue(getColumn(this.getTable(), field));
+  protected override managedTimestampValue(field: string, now: number = Date.now()): unknown {
+    return resolveTimestampValue(getColumn(this.getTable(), field), new Date(now));
   }
 
   /**
@@ -302,8 +302,8 @@ export abstract class DrizzleUpdateEndpoint<
   }
 
   /** Column-aware managed timestamp (Date / epoch ms / ISO string) — see `timestamps.ts`. */
-  protected override managedTimestampValue(field: string): unknown {
-    return resolveTimestampValue(getColumn(this.getTable(), field));
+  protected override managedTimestampValue(field: string, now: number = Date.now()): unknown {
+    return resolveTimestampValue(getColumn(this.getTable(), field), new Date(now));
   }
 
   protected getColumn(field: string): DrizzleColumn {
@@ -563,8 +563,8 @@ export abstract class DrizzleDeleteEndpoint<
   }
 
   /** Column-aware managed timestamp (Date / epoch ms / ISO string) — see `timestamps.ts`. */
-  protected override managedTimestampValue(field: string): unknown {
-    return resolveTimestampValue(getColumn(this.getTable(), field));
+  protected override managedTimestampValue(field: string, now: number = Date.now()): unknown {
+    return resolveTimestampValue(getColumn(this.getTable(), field), new Date(now));
   }
 
   protected getColumn(field: string): DrizzleColumn {

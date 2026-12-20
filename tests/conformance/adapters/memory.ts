@@ -695,6 +695,8 @@ export const memoryConformance: AdapterDescriptor = {
     // Every aggregate runs through core's `computeAggregations`.
     aggregateFieldCounts: 'in-memory',
     aggregateBigIntValues: 'skipped',
+    // `Model.timestamps: true`: the library stamps a batch from one clock read.
+    batchCreateInstant: 'batch',
   },
   tenant: {
     field: 'tenantId',
