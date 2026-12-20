@@ -46,7 +46,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { createClient } from '@libsql/client';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { blob, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import {
   type HookContext,
   defineMeta,
@@ -66,6 +66,7 @@ import type {
   HookRecorder,
 } from '../contract';
 import {
+  BIG_INT_SCHEMA,
   CONFORMANCE_FILTER_CONFIG,
   buildConformanceSchema,
   buildEncryptionKeyProvider,
@@ -120,6 +121,16 @@ const encItemsTable = sqliteTable('conformance_enc', {
   deletedAt: text('deletedAt'),
   createdAt: integer('createdAt'),
   updatedAt: integer('updatedAt'),
+});
+
+// BigInt fixture table. sqlite's `integer` columns map to JS numbers, so the
+// columns are bigint-mode blobs: drizzle stores the decimal digits and maps
+// them back to a JS bigint on read, as a Postgres `bigint` column in bigint
+// mode does.
+const bigItemsTable = sqliteTable('conformance_big', {
+  id: text('id').primaryKey(),
+  ownerId: blob('ownerId', { mode: 'bigint' }).notNull(),
+  amount: blob('amount', { mode: 'bigint' }),
 });
 
 // Durable version-history + audit tables backing the encrypted-consistency
@@ -291,6 +302,18 @@ class ItemExport extends DrizzleExportEndpoint {
 }
 class ItemAggregate extends DrizzleAggregateEndpoint {
   _meta = baseMeta;
+  db = DB;
+}
+const bigMeta = defineMeta({
+  model: defineModel({
+    tableName: 'conformance_big',
+    schema: BIG_INT_SCHEMA,
+    primaryKeys: ['id'],
+    table: bigItemsTable,
+  }),
+});
+class BigItemAggregate extends DrizzleAggregateEndpoint {
+  _meta = bigMeta;
   db = DB;
 }
 class ItemUpsert extends DrizzleUpsertEndpoint {
@@ -718,6 +741,13 @@ async function setup(): Promise<AdapterContext> {
     )
   `);
   await db.run(sql`
+    CREATE TABLE IF NOT EXISTS conformance_big (
+      id TEXT PRIMARY KEY,
+      ownerId BLOB NOT NULL,
+      amount BLOB
+    )
+  `);
+  await db.run(sql`
     CREATE TABLE IF NOT EXISTS version_history (
       id TEXT PRIMARY KEY,
       resource_table TEXT NOT NULL,
@@ -760,6 +790,7 @@ async function setup(): Promise<AdapterContext> {
   `);
   await db.delete(itemsTable);
   await db.delete(encItemsTable);
+  await db.delete(bigItemsTable);
   await db.delete(versionHistoryTable);
   await db.delete(auditLogTable);
   await db.delete(registryAuthorsTable);
@@ -793,6 +824,7 @@ async function setup(): Promise<AdapterContext> {
     export: ItemExport,
     aggregate: ItemAggregate,
   });
+  registerCrud(app, '/big-items', { aggregate: BigItemAggregate });
   registerCrud(app, '/tenant-items', {
     create: TenantCreate,
     list: TenantList,
@@ -869,6 +901,7 @@ async function setup(): Promise<AdapterContext> {
     reset: async () => {
       await db.delete(itemsTable);
       await db.delete(encItemsTable);
+      await db.delete(bigItemsTable);
       await db.delete(versionHistoryTable);
       await db.delete(auditLogTable);
       await db.delete(registryAuthorsTable);
@@ -893,6 +926,9 @@ async function setup(): Promise<AdapterContext> {
     // (JSON payloads parsed), so the cell asserts against exactly what the
     // DrizzleAuditLogStorage persisted — not an in-memory mirror.
     inspectAudit: async () => (await auditStore.getAll()) as ConformanceAuditEntry[],
+    seedBigIntRows: async (rows) => {
+      await db.insert(bigItemsTable).values(rows.map((row) => ({ ...row })));
+    },
   };
 }
 
@@ -919,6 +955,7 @@ export const drizzleConformance: AdapterDescriptor = {
     // The drizzle aggregate endpoint selects the matching rows and hands them
     // to core's `computeAggregations`.
     aggregateFieldCounts: 'in-memory',
+    aggregateBigIntValues: 'skipped',
     // `Model.timestamps: true`: the library stamps a batch from one clock read.
     batchCreateInstant: 'batch',
   },

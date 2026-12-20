@@ -172,11 +172,26 @@ export interface ConformanceCapabilities {
    *   (`{ age: '28' }`), and `avg` over no values is `null`.
    * 'native': the database computes it (prisma `_count: { <field>: true }` in
    *   `aggregate` / `groupBy`). Group keys keep their column type
-   *   (`{ age: 28 }`), `avg` over no values is `0` (the native mapping's
-   *   default), and no row is read into memory: the leg exposes
+   *   (`{ age: 28 }`; a BigInt column's is a string, as on every leg), `avg`
+   *   over no values is `0` (the native mapping's default), and no row is
+   *   read into memory: the leg exposes
    *   `AdapterContext.inspectAggregateRowReads` so the cell can prove it.
    */
   aggregateFieldCounts: 'in-memory' | 'native';
+  /**
+   * What `sum` / `min` / `max` over a BigInt column return. Every leg mounts
+   * the BigInt model's aggregate verb at `/big-items/aggregate` and fills it
+   * through `AdapterContext.seedBigIntRows`; its rows hold JS bigints. A
+   * BigInt group key is not in question: it is a string on every leg.
+   *
+   * 'skipped': the rows go through core's `computeAggregations`, which sums
+   *   and compares JS numbers only, so a bigint is skipped: `sum` is 0 and
+   *   `min` / `max` are null (memory, drizzle).
+   * 'number': the database computes them and the adapter returns numbers,
+   *   the nearest double for a value beyond `Number.MAX_SAFE_INTEGER`
+   *   (prisma `aggregate` / `groupBy`, which hand back bigints).
+   */
+  aggregateBigIntValues: 'skipped' | 'number';
   /**
    * Which rows of one `batchCreate` request share their timestamps. On every
    * leg a row's own `createdAt` and `updatedAt` are the same instant; this
@@ -191,6 +206,13 @@ export interface ConformanceCapabilities {
    *   own instant (prisma).
    */
   batchCreateInstant: 'batch' | 'row';
+}
+
+/** A row of the BigInt model (`/big-items`), as `seedBigIntRows` stores it. */
+export interface ConformanceBigIntRow {
+  id: string;
+  ownerId: bigint;
+  amount: bigint | null;
 }
 
 /** A single audit-store entry as the conformance suite inspects it. */
@@ -241,12 +263,19 @@ export interface AdapterContext {
    */
   inspectAudit?(): ConformanceAuditEntry[] | Promise<ConformanceAuditEntry[]>;
   /**
-   * How many times the `/items` aggregate endpoint has read rows into memory
-   * since the last `reset()`. Present only on legs whose `aggregateFieldCounts`
-   * capability is 'native': there a row read means an in-memory aggregation,
-   * which is also what a failed native call silently falls back to.
+   * How many times the leg's aggregate endpoints (`/items`, `/big-items`) have
+   * read rows into memory since the last `reset()`. Present only on legs whose
+   * `aggregateFieldCounts` capability is 'native': there a row read means an
+   * in-memory aggregation, which is also what a failed native call silently
+   * falls back to.
    */
   inspectAggregateRowReads?(): number;
+  /**
+   * Writes rows of the BigInt model straight into the leg's store, bypassing
+   * HTTP: a row holding a bigint cannot go through the create verb, whose JSON
+   * request and response carry none. `reset()` removes them.
+   */
+  seedBigIntRows(rows: readonly ConformanceBigIntRow[]): Promise<void>;
 }
 
 export interface AdapterDescriptor {

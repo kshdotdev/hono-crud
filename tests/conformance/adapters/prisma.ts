@@ -43,8 +43,14 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { type HookContext, defineMeta, defineModel, fromHono, registerCrud } from 'hono-crud';
 import { multiTenant } from 'hono-crud/multi-tenant';
 import { z } from 'zod';
-import type { AdapterContext, AdapterDescriptor, HookRecorder } from '../contract';
+import type {
+  AdapterContext,
+  AdapterDescriptor,
+  ConformanceBigIntRow,
+  HookRecorder,
+} from '../contract';
 import {
+  BIG_INT_SCHEMA,
   CONFORMANCE_FILTER_CONFIG,
   buildConformanceSchema,
   buildEncryptionKeyProvider,
@@ -71,6 +77,12 @@ interface ConformancePrismaDb {
       where: { id: string };
       select: { secret: true };
     }): Promise<{ secret: unknown } | null>;
+  };
+  // Conformance BigInt model (`big_items`), written directly: a row holding a
+  // bigint cannot go through the create verb.
+  bigItem: {
+    deleteMany(): Promise<unknown>;
+    createMany(args: { data: ConformanceBigIntRow[] }): Promise<unknown>;
   };
 }
 
@@ -145,6 +157,13 @@ const encModel = defineModel({
   fieldEncryption: { fields: ['secret'], keyProvider: buildEncryptionKeyProvider() },
 });
 const encMeta = defineMeta({ model: encModel });
+
+// BigInt model (examples/prisma/schema.prisma `big_items` table). `ownerId`
+// and `amount` are `BigInt` columns: Prisma returns their values, and their
+// `_sum` / `_min` / `_max`, as JS bigints.
+const bigMeta = defineMeta({
+  model: defineModel({ tableName: 'big_items', schema: BIG_INT_SCHEMA, primaryKeys: ['id'] }),
+});
 
 // ============================================================================
 // Hook instrumentation
@@ -233,11 +252,10 @@ async function setup(): Promise<AdapterContext> {
   }
   // The aggregate endpoint's only `findMany` calls are its in-memory paths
   // (`countDistinct`, `having`, and the fallback after a failed native call),
-  // so counting them tells the aggregate cell whether `?count=<field>` was
-  // answered by the database.
+  // so counting them tells the aggregate cells whether a request was answered
+  // by the database.
   let aggregateRowReads = 0;
-  class ItemAggregate extends PrismaAggregateEndpoint {
-    _meta = baseMeta;
+  abstract class RowReadCountingAggregate extends PrismaAggregateEndpoint {
     prisma = crudClient;
 
     protected override async getModel() {
@@ -256,6 +274,12 @@ async function setup(): Promise<AdapterContext> {
         },
       });
     }
+  }
+  class ItemAggregate extends RowReadCountingAggregate {
+    _meta = baseMeta;
+  }
+  class BigItemAggregate extends RowReadCountingAggregate {
+    _meta = bigMeta;
   }
   class ItemUpsert extends PrismaUpsertEndpoint {
     _meta = baseMeta;
@@ -487,6 +511,7 @@ async function setup(): Promise<AdapterContext> {
     await db.profile.deleteMany();
     await db.user.deleteMany();
     await db.encItem.deleteMany();
+    await db.bigItem.deleteMany();
     resetRecorder();
     aggregateRowReads = 0;
   };
@@ -515,6 +540,7 @@ async function setup(): Promise<AdapterContext> {
     export: ItemExport,
     aggregate: ItemAggregate,
   });
+  registerCrud(app, '/big-items', { aggregate: BigItemAggregate });
   registerCrud(app, '/tenant-items', {
     create: TenantCreate,
     list: TenantList,
@@ -578,6 +604,9 @@ async function setup(): Promise<AdapterContext> {
       return row?.secret ?? undefined;
     },
     inspectAggregateRowReads: () => aggregateRowReads,
+    seedBigIntRows: async (rows) => {
+      await db.bigItem.createMany({ data: rows.map((row) => ({ ...row })) });
+    },
   };
 }
 
@@ -622,6 +651,9 @@ export const prismaConformance: AdapterDescriptor = {
     // `?count=<field>` is a per-field `_count` in Prisma's `aggregate` /
     // `groupBy`; `inspectAggregateRowReads` lets the cell prove no row was read.
     aggregateFieldCounts: 'native',
+    // `_sum` / `_min` / `_max` over a BigInt column are computed by Postgres
+    // and returned by the adapter as numbers.
+    aggregateBigIntValues: 'number',
     // Timestamps are Prisma Client's (`@default(now())` / `@updatedAt`), filled
     // per statement, and `batchCreate` runs one `create` per row.
     batchCreateInstant: 'row',

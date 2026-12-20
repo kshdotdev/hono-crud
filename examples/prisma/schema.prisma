@@ -150,3 +150,20 @@ model EncItem {
 
   @@map("enc_items")
 }
+
+// ============================================================================
+// Conformance BigInt Model (tests/conformance/adapters/prisma.ts)
+//
+// `ownerId` and `amount` are BigInt columns: Prisma returns their values, and
+// their `_sum` / `_min` / `_max`, as JS bigints, which a JSON response cannot
+// carry. The aggregate-bigint conformance cell runs the aggregate endpoint
+// over them against real Postgres. Not used by any example.
+// ============================================================================
+
+model BigItem {
+  id      String  @id
+  ownerId BigInt  @map("owner_id")
+  amount  BigInt?
+
+  @@map("big_items")
+}
